@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "occam"
+version = "0.1.0.dev0"
+description = "OCCAM: cross-correlation statistic for strongly lensed gravitational-wave pairs (arXiv:2601.22138)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pycbc>=2.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["occam*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "study: compares against the cross-correlation study (needs OCCAM_STUDY_DIR)",
+]

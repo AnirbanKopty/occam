@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tests and notebooks
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Data products
+*.gwf
+*.hdf5
+*.pkl
