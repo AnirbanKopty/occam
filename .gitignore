@@ -9,6 +9,10 @@ dist/
 .pytest_cache/
 .ipynb_checkpoints/
 
+# Local files: method paper PDFs, editor settings
+reference/
+.vscode/
+
 # Data products
 *.gwf
 *.hdf5

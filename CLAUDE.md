@@ -13,8 +13,8 @@
   preprocessing), `claude/plan-multidet.md`, and `claude/plan-details.md` (reference for both). The superseded first
   design is in `claude/archive/`.
 - Implementation follows `claude/implementation-steps.md`: one step at a time, report the checkpoint, and wait for the
-  user's go before the next step. Tick a step (⬜ → ✅ in the Done column) as soon as it is finished, then make
-  one git commit for that step.
+  user's go before the next step. Tick a step (⬜ → ✅ in the Done column) as soon as it is finished, then stage
+  that step's files (`git add`). Do not commit unless the user says so.
 - Do not start executing a plan until the user says so.
 
 ## Project
