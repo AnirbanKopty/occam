@@ -127,7 +127,12 @@ $$
   scope.
 
 ## D5. Multi-detector details
-- `order_by_snr(a, b)` → `(louder, quieter, swapped)`; a tie keeps A first (study: `swapped = rho_A < rho_B`).
+- Implemented in `occam/multidet.py`: `Stream(strain, t_coa, psd, snr)`; `Event(streams, h_power, tau_minus=None,
+  tau_plus=None, name="")` with `Event.from_template(streams, mass1, mass2, ..., f_lower)` (runs `preprocess` once
+  per event); `rho_multidet(event_a, event_b, pairs="all", o_sky=None, *, f_lower, f_upper=None, chop=True)` →
+  `MultiDetResult(terms, o_sky)` with `rho_multidet`, `rho_multidet_sky`, `C_sum`, `C_bar_sum`, `term(ifo_a, ifo_b)`.
+- `order_by_snr(a, b, rho_a, rho_b)` → `(louder, quieter, swapped)`; a tie keeps A first (study:
+  `swapped = rho_A < rho_B`).
 - Per term the core gets the louder side's event profile and $\tau_\pm$, and the quieter side's $\tau_\pm$.
 - `pairs`:
   - `"all"`: $\mathcal D_A \times \mathcal D_B$, in the order the detectors were given;
@@ -178,7 +183,15 @@ $$
   - Here the times and SNRs come from `metadata.csv` (the injection's `{det}_time` and optimal `{det}_snr`), and the
     masses from the trigger rows. This is the study's `--mod` variant (`term_inputs` with `meta1`, `meta2`).
   - The noisy triggers' SNRs would bias $\mu_\mathrm{eff}$ and the template scale away from the noise-free signal.
-  - The study's `checks/check_zero_noise.py` saw $\hat\rho \in [0.991, 1.027]$ over 27 terms.
+  - The study's `checks/check_zero_noise.py` saw $\hat\rho \in [0.991, 1.027]$ over 27 terms; with all 10 lensed pairs
+    the trigger-template values spread over 0.93–1.035 with chop (0.89–1.06 without). The cause is the trigger
+    templates (match with the injection 0.973–0.998), not occam.
+  - Tests (`tests/study/test_study_multidet.py`): (i) true injected masses as template, `chop=False`: $\hat\rho = 1$
+    per term and in the network to $10^{-8}$ (measured $\le 6.4\times10^{-10}$); (ii) trigger templates with chop:
+    equal to the study's `run_term(meta=...)` sums to $10^{-5}$ (measured $\le 4\times10^{-10}$). No fixed range on
+    the trigger-template values.
+- **Network (Eq. 18):** `rho_multidet` vs the `gen_results.py` sums of `run_term` over the 9 terms, all 10 lensed and
+  45 unlensed pairs on `STRAIN`, to $10^{-5}$ (as $C$).
 
 ### D6.2 Single detector (Fig. 3 runs, `full_run/NEW_method/flowtau_fixed/`)
 **Reference results** (only these two are compared). Each pickle is a dict `{"chop": src.roc.ROC, "nochop": None}`.

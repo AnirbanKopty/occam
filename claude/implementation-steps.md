@@ -17,13 +17,12 @@ References: [plan-singledet.md](plan-singledet.md), [plan-multidet.md](plan-mult
 | ✅ | 2 | Preprocessing: $\tau_-$, $\tau_+$, $\lvert\tilde h\rvert^2$ (D4) | `occam/preprocess.py`, `tests/test_preprocess.py` | $\tau_\pm$ match `tau0_from_mass1_mass2` / `qnm_damping_time`; $\lvert\tilde h\rvert^2$ matches the study's $\lvert\tilde u\rvert^2$; too-long template raises |
 | ✅ | 3 | Core: input checks, chop (and `chop=False`), align, $T$, scaling, $\mu_\mathrm{eff}$, `occam_term`, `order_by_snr` (D2, D3) | `occam/core.py`, `tests/test_core.py` | the unit tests of plan-singledet (normalization, $T$, alignment, ordering, zero-noise lensed pair) |
 | ✅ | 4 | Core vs study, per term, on the HLV frames + triggers: all 9 detector pairs of a few lensed / unlensed pairs (D6.1) | `tests/study/test_study_terms.py` | `C`, `C_bar`, `rho_hat`, `mu_eff`, `T` equal to `run_term`: $C$, $\hat\rho$ to $10^{-5}$ (measured max $2.3\times10^{-6}$, from the study's 0.5 ns slice placement), $\bar C$ $10^{-7}$, $\mu_\mathrm{eff}$ $10^{-12}$, $T$ $10^{-7}$ s (D6.1) |
-| ⬜ | 5 | Multi-detector layer: `Stream`, `Event`, `rho_multidet`, `pairs`, $\mathcal O_\mathrm{sky}$ (D5); then Eq. 18 vs `gen_results.py` sums and zero-noise on `INJECTION` (D6.1) | `occam/multidet.py`, `tests/test_multidet.py`, `tests/study/test_study_multidet.py` | plan-multidet tests; $\hat\rho_\text{multi-det}$ matches the study |
+| ✅ | 5 | Multi-detector layer: `Stream`, `Event`, `rho_multidet`, `pairs`, $\mathcal O_\mathrm{sky}$ (D5); then Eq. 18 vs `gen_results.py` sums and zero-noise on `INJECTION` (D6.1) | `occam/multidet.py`, `tests/test_multidet.py`, `tests/study/test_study_multidet.py` | plan-multidet tests; $\hat\rho_\text{multi-det}$ matches the study |
 | ⬜ | 6 | Single-detector study check against `SNRge10_paper.pkl` / `SNRge10_wSearch.pkl` (D6.2) | `tests/study/test_study_singledet.py` | **blocked** until you answer the D6.2 TODOs (strains, $t_\mathrm{coa}$ convention, rows) |
 | ⬜ | 7 | `README.md`, `docs/method.md`, example notebook (D7) | | rendered docs, notebook runs |
 
-To check during the full study runs (steps 4–5): the template cache in `occam/preprocess.py`
-(`_template_power_cached.cache_info()` hits / misses, and memory; about 0.6 MB per entry at 146 s and 1024 Hz, so up to
-about 150 MB at `maxsize=256`). Lower `maxsize` if needed.
+Checked in step 5: the template cache in `occam/preprocess.py` holds 18 entries (12 hits) for all 30 HLV events,
+about 11 MB at 146 s and 1024 Hz (0.6 MB per entry); `maxsize=256` (up to about 150 MB) is fine.
 
 Not in these steps: the CLI (decided after the Python API, step 5). After each finished step its files are staged, not committed; commits only when you say so.
 

@@ -3,7 +3,7 @@ import numpy as np
 from pycbc.conversions import tau0_from_mass1_mass2
 from pycbc.filter import sigma
 from pycbc.noise import noise_from_psd
-from pycbc.psd import aLIGOZeroDetHighPower
+from pycbc.psd import AdvVirgo, aLIGOZeroDetHighPower
 from pycbc.types import TimeSeries
 from pycbc.waveform import get_td_waveform
 
@@ -16,6 +16,12 @@ def design_psd(duration):
     """aLIGO zero-detuned high-power PSD on the grid of a ``duration`` s segment, positive from 19 Hz."""
     n_freq = int(duration * SAMPLE_RATE) // 2 + 1
     return aLIGOZeroDetHighPower(n_freq, 1.0 / duration, F_LOWER - 1.0)
+
+
+def virgo_psd(duration):
+    """Advanced Virgo PSD on the grid of a ``duration`` s segment, positive from 19 Hz."""
+    n_freq = int(duration * SAMPLE_RATE) // 2 + 1
+    return AdvVirgo(n_freq, 1.0 / duration, F_LOWER - 1.0)
 
 
 def signal(m1, m2, *, start, t_coa, duration, psd, snr, coa_phase=0.0):
