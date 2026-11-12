@@ -39,9 +39,10 @@ $t^\mathrm{end}_i = t^\mathrm{start}_i + N\,\delta t$.
   $$
 
   `chop=False`: $w_i^- = t^\mathrm{start}_i$, $w_i^+ = t^\mathrm{end}_i$.
-- `strain.time_slice(w_minus, w_plus)` (snaps to samples) → `copy()` → `resize(N)` →
-  `cyclic_time_shift(slice.start_time - strain.start_time)`. The slice is back at its place, and the start time is the
-  segment start.
+- `strain.time_slice(w_minus, w_plus)` (snaps to samples), then the slice is copied by index into a zero segment of
+  full length, at its own sample positions. No FFT shift: the study's `cyclic_time_shift(slice.start_time -
+  strain.start_time)` is off by up to 0.5 ns, because `LIGOTimeGPS` keeps nanoseconds and $1/1024$ s is not a whole
+  number of them (about $10^{-6}$ relative in the data).
 - $T$ uses the unsnapped edges $w_i^\pm$, as the study does.
 
 **D3.2 Align** (as `align_and_overlap`).
@@ -68,6 +69,10 @@ is clipped):
 $$
 T = \min(\tau_+^1, \tau_+^2) + \min(\tau_-^1, \tau_-^2).
 $$
+
+The code uses this closed form, with the clipped half-widths computed from $t_{\mathrm{coa},i} - t^\mathrm{start}_i$
+(exact in floating point). The GPS-edge form loses about $10^{-7}$ s, since GPS times near $10^9$ s carry that
+rounding in float64.
 
 **D3.4 Band.** `kmin, kmax = pycbc.filter.matchedfilter.get_cutoff_indices(f_lower, f_upper, delta_f, N)`, the same as
 PyCBC `sigma` and the patched kernel: $k_\mathrm{min} = \lfloor f_\mathrm{low}/\delta f\rfloor$, and $k_\mathrm{max} = N/2$
@@ -162,7 +167,8 @@ $$
   `lens_cc_raw.py` / `unlens_cc_raw.py`).
 - **Compare:**
   - `C`, `C_bar`, `rho_hat`, `mu_eff`, `T` and $\hat\rho_\text{multi-det}$ against `run_term` + `gen_results.py`
-    sums, to rtol $\sim 10^{-10}$;
+    sums, to rtol $\sim 10^{-7}$ (not $10^{-10}$: the study's slice placement is off by up to 0.5 ns and its $T$ by
+    about $10^{-7}$ s, see D3.1 and D3.3);
   - all 10 lensed pairs and the 45 unlensed pairs, with 9 HLV terms each, on `STRAIN`;
   - pick events whose windows fit inside the frame, since clipping differs from the study's whole-frame fallback.
 - **Zero noise:** on the `INJECTION` channel, lensed pairs give $\hat\rho \approx 1$ on all 9 HLV terms.

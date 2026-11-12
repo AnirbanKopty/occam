@@ -30,6 +30,7 @@ class TemplateInputs(NamedTuple):
 
 
 def _check_masses(mass1, mass2):
+    """Raise unless both masses are positive."""
     if not (mass1 > 0 and mass2 > 0):
         raise ValueError(f"masses must be positive, got mass1={mass1}, mass2={mass2}")
 
@@ -58,6 +59,8 @@ def tau_plus(mass1, mass2, qnm_factor=10):
 
 
 def _n_samples(delta_t, duration):
+    """Number of samples of a ``duration`` s segment at ``delta_t``; it must be a whole, even number (so the
+    one-sided spectrum has ``N/2 + 1`` bins)."""
     if not (delta_t > 0 and duration > 0):
         raise ValueError(f"delta_t and duration must be positive, got delta_t={delta_t}, duration={duration}")
     n = round(duration / delta_t)
@@ -68,6 +71,8 @@ def _n_samples(delta_t, duration):
 
 @lru_cache(maxsize=256)
 def _template_power_cached(mass1, mass2, spin1z, spin2z, approximant, f_lower, delta_t, duration):
+    """Generate the template, zero-pad it to the segment and return ``|h(f)|^2``. Cached on all arguments, so the
+    caller (``template_power``) must pass hashable values and hand out copies."""
     n = _n_samples(delta_t, duration)
     try:
         hp, _ = get_td_waveform(approximant=approximant, mass1=mass1, mass2=mass2, spin1z=spin1z, spin2z=spin2z,

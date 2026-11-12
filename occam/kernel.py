@@ -46,6 +46,7 @@ def variance_term(h1_power, psd1, psd2, mu_eff, T):
 
 
 def _as_array(x):
+    """The data of a PyCBC series (without copying) or any array-like, as a NumPy array."""
     return x.numpy() if hasattr(x, "numpy") else np.asarray(x)
 
 
