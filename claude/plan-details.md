@@ -197,14 +197,18 @@ $$
 **Reference results** (only these two are compared). Each pickle is a dict `{"chop": src.roc.ROC, "nochop": None}`.
 - `SNRge10/SNRge10_paper.pkl`: no search.
 - `SNRge10_wSearch/SNRge10_wSearch.pkl`: with search.
+- These are the cluster's chop-aware runs (copied over on 2026-11-12). The earlier local copies (1 May 2026) predate
+  the chop-aware $\xi$ (no `duration=T_overlap` in the study's kernel calls) and do not match.
 - In both:
-  - `.lens_cc` holds 1146 rows of `(lID, cc_peak)`;
-  - `.unlens_cc` holds 1449253 rows of `(pair1_idx, pair2_idx, cc_peak)`, i.e. all pairs $(i<j)$ of 1703 events;
+  - `.lens_statistic` holds 1146 rows of `(lID, cc_peak)`;
+  - `.unlens_statistic` holds 1449253 rows of `(pair1_idx, pair2_idx, cc_peak)`, i.e. all pairs $(i<j)$ of 1703
+    events, the first 10 being $(0, 1)$ to $(0, 10)$;
   - despite its name, `cc_peak` there is $\hat\rho_\mathrm{CC} = C/\bar C$;
   - the values went through text files written with `%g`, so they carry 6 significant digits. Compare to rtol
     $\sim 10^{-5}$.
 - Loading needs the study root on `sys.path`, for `src.roc`.
-- `lens_cc` row $i$ is lensed event $i$ of `flowtau_fixed/data/lens_params.pkl`. `lID` is the lens ID, not the row.
+- `lens_statistic` row $i$ is lensed event $i$ of `flowtau_fixed/data/lens_params.pkl`. `lID` is the lens ID, not
+  the row.
 
 **How these runs differ from the HLV runs** (from `SNRge10/lens_cc_chop.py`, `SNRge10_wSearch/lens_cc_chop.py` and the
 `unlens_cc_chop.py` scripts):
@@ -234,14 +238,22 @@ $$
 - **Both:** $\mu = (\rho_2/\rho_1)^2$ with one PSD, which equals $\mu_\mathrm{eff}$; whole-segment fallback if a
   window does not fit.
 
-**TODO (ask the user; do not regenerate):**
-- [ ] Strains for a few lensed events and unlensed pairs of each run. For no-search, also the injections
-      ($|\tilde h_\mathrm{inj}|^2$) and optimal SNRs. None are on disk; ask whether they exist (older results), or
-      whether regenerating them with the study's own code and seeds is acceptable.
-- [ ] Confirm the injection convention: $t^\mathrm{start} = 0$ and the merger at exactly 25.6 s in both streams (or
-      whether a detector time offset was applied). This sets $t_\mathrm{coa}$ for the no-search check.
-- [ ] Which rows to compare: a handful of lensed `lID`s and unlensed $(i, j)$, avoiding windows that hit the
-      whole-segment fallback.
+**Resolved TODOs:**
+- [x] Strains: regenerated in memory inside the test (your choice), with the study's own `src.bak` code (the version
+      these runs used; the current `src` injects at `t_gps`), parameters and seeds. Both runs share the same strains.
+      Each test first checks that the study's recipe on the regenerated strains reproduces the pickle value.
+- [x] Injection convention (from `src.bak.waveform.resize_waveform`): $t^\mathrm{start} = 0$ and the merger at exactly
+      `injection_time` = 25.6 s in both streams; only the antenna pattern is applied, no detector time offset.
+- [x] Rows: the first 10 lensed rows and the first 10 unlensed rows of each run (your choice). A row whose window hits
+      the whole-segment fallback is skipped (occam clips instead); none of these do.
+
+**The check** (`tests/study/test_study_singledet.py`), per row and run:
+- the study's recipe (its scripts' chop, alignment, ordering, template and the fork's `matched_filter_twodet_noslide`
+  / `sigmasq_twodet` with `duration=T_overlap`) on the regenerated strains equals the pickle's `cc_peak` to $10^{-5}$;
+- `occam_term` on the same strains equals that recipe: $\hat\rho$ to $10^{-5}$ (the recipe's FFT slice placement, as
+  in D6.1), $\mu_\mathrm{eff}$ to $10^{-12}$, $T$ to $10^{-7}$ s. No search: `h1_power` = the louder stream's
+  $|\tilde h_\mathrm{inj}|^2$, $\tau_\pm$ from `occam.preprocess.tau_minus` / `tau_plus` with the injected masses.
+  With search: `occam.preprocess.preprocess` with the trigger masses.
 
 ## D7. Packaging
 - `pyproject.toml` (setuptools):

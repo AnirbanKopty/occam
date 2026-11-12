@@ -7,7 +7,6 @@ References: [plan-singledet.md](plan-singledet.md), [plan-multidet.md](plan-mult
 0 scaffold ─▶ 1 kernel ─▶ 2 preprocess ─▶ 3 core ─▶ 4 core vs study (HLV terms)
                                                           │
             7 docs ◀─ 6 single-det study check ◀─ 5 multidet + Eq. 18 vs study
-                       (blocked on D6.2 TODOs)
 ```
 
 | Done | # | Step | Files | Checkpoint (what I show you) |
@@ -18,7 +17,7 @@ References: [plan-singledet.md](plan-singledet.md), [plan-multidet.md](plan-mult
 | ✅ | 3 | Core: input checks, chop (and `chop=False`), align, $T$, scaling, $\mu_\mathrm{eff}$, `occam_term`, `order_by_snr` (D2, D3) | `occam/core.py`, `tests/test_core.py` | the unit tests of plan-singledet (normalization, $T$, alignment, ordering, zero-noise lensed pair) |
 | ✅ | 4 | Core vs study, per term, on the HLV frames + triggers: all 9 detector pairs of a few lensed / unlensed pairs (D6.1) | `tests/study/test_study_terms.py` | `C`, `C_bar`, `rho_hat`, `mu_eff`, `T` equal to `run_term`: $C$, $\hat\rho$ to $10^{-5}$ (measured max $2.3\times10^{-6}$, from the study's 0.5 ns slice placement), $\bar C$ $10^{-7}$, $\mu_\mathrm{eff}$ $10^{-12}$, $T$ $10^{-7}$ s (D6.1) |
 | ✅ | 5 | Multi-detector layer: `Stream`, `Event`, `rho_multidet`, `pairs`, $\mathcal O_\mathrm{sky}$ (D5); then Eq. 18 vs `gen_results.py` sums and zero-noise on `INJECTION` (D6.1) | `occam/multidet.py`, `tests/test_multidet.py`, `tests/study/test_study_multidet.py` | plan-multidet tests; $\hat\rho_\text{multi-det}$ matches the study |
-| ⬜ | 6 | Single-detector study check against `SNRge10_paper.pkl` / `SNRge10_wSearch.pkl` (D6.2) | `tests/study/test_study_singledet.py` | **blocked** until you answer the D6.2 TODOs (strains, $t_\mathrm{coa}$ convention, rows) |
+| ✅ | 6 | Single-detector study check against `SNRge10_paper.pkl` / `SNRge10_wSearch.pkl` (D6.2): strains regenerated in memory with the study's code and seeds; first 10 lensed and 10 unlensed rows of each run | `tests/study/test_study_singledet.py` | the study's recipe on the regenerated strains reproduces the pickles ($10^{-5}$, `%g`); `occam_term` equals that recipe ($\hat\rho$ $10^{-5}$, $\mu_\mathrm{eff}$ $10^{-12}$, $T$ $10^{-7}$ s) |
 | ⬜ | 7 | `README.md`, `docs/method.md`, example notebook (D7) | | rendered docs, notebook runs |
 
 Checked in step 5: the template cache in `occam/preprocess.py` holds 18 entries (12 hits) for all 30 HLV events,

@@ -21,6 +21,9 @@ include = ["occam*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = [
-    "study: compares against the cross-correlation study (needs OCCAM_STUDY_DIR)",
+filterwarnings = [
+    # harmless deprecations inside third-party packages (pykerr, ligo.*, PyCBC's template-bank loader)
+    "ignore:pkg_resources is deprecated as an API:DeprecationWarning",
+    "ignore:Deprecated call to `pkg_resources.declare_namespace:DeprecationWarning",
+    "ignore:The binary mode of fromstring is deprecated:DeprecationWarning:pycbc.waveform.bank",
 ]
