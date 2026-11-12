@@ -13,6 +13,9 @@ dist/
 reference/
 .vscode/
 
+# Private study checks: a separate git repo, never part of this one
+tests/study/
+
 # Data products
 *.gwf
 *.hdf5

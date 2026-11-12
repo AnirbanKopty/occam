@@ -46,21 +46,23 @@ def test_zero_noise_gives_one(mu_eff, T, phase):
 
 @pytest.mark.parametrize("same_psd", [True, False])
 @pytest.mark.parametrize("mu_eff, T, f_upper", [(1.0, 4.0, None), (0.21, 0.83, None), (3.7, 2.2, 300.0)])
-def test_matches_patched_fork(twodet, same_psd, mu_eff, T, f_upper):
-    """C and C_bar equal the fork's |matched_filter_twodet_noslide_core| * 8 df and sigmasq_twodet."""
+def test_matches_paper_form(same_psd, mu_eff, T, f_upper):
+    """C and C_bar written as in the paper.
+
+    xi of Eq. 12, and the inner product (A, B)_t = int A* B / xi df over positive and negative frequencies, i.e. twice
+    the one-sided sum; C is maximized over a constant phase, which gives the modulus.
+    """
     x = random_inputs(2 + same_psd, same_psd=same_psd)
-    fs = {k: FrequencySeries(v, delta_f=DELTA_F) for k, v in x.items()}
-
-    out, _ = twodet.matched_filter_twodet_noslide_core(
-        fs["s1"], fs["s2"], psd1=fs["psd1"], psd2=fs["psd2"], template1=fs["template"],
-        relative_amplification=mu_eff, duration=T, low_frequency_cutoff=F_LOWER, high_frequency_cutoff=f_upper)
-    c_ref = float(np.abs(out)) * 8.0 * DELTA_F
-    c_bar_ref = twodet.sigmasq_twodet(
-        fs["template"], psd1=fs["psd1"], psd2=fs["psd2"], relative_amplification=mu_eff, duration=T,
-        low_frequency_cutoff=F_LOWER, high_frequency_cutoff=f_upper)
-
     kmin, kmax = band_indices(F_LOWER, f_upper, DELTA_F, N_FREQ)
+    band = slice(kmin, kmax)
+    p = np.abs(x["template"][band]) ** 2
+    s1, s2, psd1, psd2 = (x[k][band] for k in ("s1", "s2", "psd1", "psd2"))
+    xi = 0.25 * (2 * p * (mu_eff * psd1 + psd2) + T * psd1 * psd2)
+    c_ref = np.sqrt(mu_eff) * abs(2 * DELTA_F * np.sum(p * np.conj(s1) * s2 / xi))
+    c_bar_ref = mu_eff * 2 * DELTA_F * np.sum(p * p / xi)
+
     power = FrequencySeries(np.abs(x["template"]) ** 2, delta_f=DELTA_F)
+    fs = {k: FrequencySeries(x[k], delta_f=DELTA_F) for k in ("s1", "s2", "psd1", "psd2")}
     c, c_bar = cross_correlate(fs["s1"], fs["s2"], power, fs["psd1"], fs["psd2"], mu_eff, T, DELTA_F, kmin, kmax)
 
     assert c == pytest.approx(c_ref, rel=1e-12)

@@ -1,9 +1,7 @@
 """OCCAM kernel: the raw cross-correlation C and its normalization C_bar for one pair of streams.
 
-Port of the patched PyCBC module ``pycbc/filter/matchedfilter_twodet.py`` (``variance_term``,
-``inner_product_AB``, ``sigmasq_twodet``, ``matched_filter_twodet_noslide_core``), written on the
-template's power profile ``P = |h_1(f)|^2`` instead of the template itself, since the kernel never uses
-the template's phase.
+The kernel works on the template's power profile ``P = |h_1(f)|^2`` instead of the template itself, since it
+never uses the template's phase.
 
 With ``P`` already scaled to rho_1, ``q = conj(s1) * s2`` and ``V = 4 xi`` (paper Eq. 12)::
 
@@ -43,7 +41,7 @@ def band_indices(f_lower, f_upper, delta_f, n_freq):
 
 
 def variance_term(h1_power, psd1, psd2, mu_eff, T):
-    """``V = 4 xi = 2 P (mu_eff S1 + S2) + T S1 S2`` (paper Eq. 12 times 4; the fork's ``variance_term``)."""
+    """``V = 4 xi = 2 P (mu_eff S1 + S2) + T S1 S2`` (paper Eq. 12 times 4)."""
     return 2 * h1_power * (mu_eff * psd1 + psd2) + T * psd1 * psd2
 
 

@@ -134,7 +134,8 @@ $$
 - Each reported term holds `ifo_a`, `ifo_b`, `swapped` and its `TermResult`.
 
 ## D6. Study checks (test details)
-- Marker `study`; skipped unless `OCCAM_STUDY_DIR` points to the study repo.
+- These tests live in `tests/study/` (private, not for the public repo), all marked `study`. They are skipped when
+  the study repo (`OCCAM_STUDY_DIR`) or the patched fork (`OCCAM_TWODET_PATH`) is not found.
 - Only inputs that exist in the study are used. Nothing missing is regenerated; ask the user for it instead.
 
 ### D6.1 Multi-detector (HLV frames, `OCCAM_mfsearch`)
