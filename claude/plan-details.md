@@ -167,8 +167,11 @@ $$
   `lens_cc_raw.py` / `unlens_cc_raw.py`).
 - **Compare:**
   - `C`, `C_bar`, `rho_hat`, `mu_eff`, `T` and $\hat\rho_\text{multi-det}$ against `run_term` + `gen_results.py`
-    sums, to rtol $\sim 10^{-7}$ (not $10^{-10}$: the study's slice placement is off by up to 0.5 ns and its $T$ by
-    about $10^{-7}$ s, see D3.1 and D3.3);
+    sums. Measured over all 495 HLV terms (10 lensed, 45 unlensed pairs): $C$ and $\hat\rho$ up to
+    $2.3\times10^{-6}$ relative (median $1.5\times10^{-8}$), $\bar C$ up to $1.9\times10^{-8}$, $\mu_\mathrm{eff}$
+    $10^{-15}$, $T$ up to $9\times10^{-9}$ s. The $C$ deviation comes from the study's slice placement, off by up to
+    0.5 ns (D3.1): about $2\pi f \cdot 0.5\ \mathrm{ns} \sim 10^{-6}$ in the data. Test tolerances: $C$, $\hat\rho$
+    $10^{-5}$; $\bar C$ $10^{-7}$; $\mu_\mathrm{eff}$ $10^{-12}$; $T$ $10^{-7}$ s (`tests/study/test_study_terms.py`);
   - all 10 lensed pairs and the 45 unlensed pairs, with 9 HLV terms each, on `STRAIN`;
   - pick events whose windows fit inside the frame, since clipping differs from the study's whole-frame fallback.
 - **Zero noise:** on the `INJECTION` channel, lensed pairs give $\hat\rho \approx 1$ on all 9 HLV terms.
