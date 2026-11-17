@@ -14,10 +14,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "mypy"]
 
 [tool.setuptools.packages.find]
 include = ["occam*"]
+
+[[tool.mypy.overrides]]
+module = ["pycbc.*"]          # PyCBC ships no type information
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

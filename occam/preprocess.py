@@ -29,13 +29,13 @@ class TemplateInputs(NamedTuple):
     h_power: FrequencySeries      # |h(f)|^2 on the segment's frequency grid (arbitrary normalization)
 
 
-def _check_masses(mass1, mass2):
+def _check_masses(mass1: float, mass2: float) -> None:
     """Raise unless both masses are positive."""
     if not (mass1 > 0 and mass2 > 0):
         raise ValueError(f"masses must be positive, got mass1={mass1}, mass2={mass2}")
 
 
-def tau_minus(mass1, mass2, f_lower):
+def tau_minus(mass1: float, mass2: float, f_lower: float) -> float:
     """Chirp time in seconds: ``pycbc.conversions.tau0_from_mass1_mass2(mass1, mass2, f_lower)``."""
     _check_masses(mass1, mass2)
     if not f_lower > 0:
@@ -43,7 +43,7 @@ def tau_minus(mass1, mass2, f_lower):
     return float(tau0_from_mass1_mass2(mass1, mass2, f_lower))
 
 
-def tau_plus(mass1, mass2, qnm_factor=10):
+def tau_plus(mass1: float, mass2: float, qnm_factor: float = 10) -> float:
     """Window after the merger in seconds: ``qnm_factor * 0.05537e-3 * (mass1 + mass2)``.
 
     ``0.05537e-3 * M`` s is the damping time of the fundamental quasi-normal mode of the remnant black hole
@@ -58,7 +58,7 @@ def tau_plus(mass1, mass2, qnm_factor=10):
     return qnm_factor * QNM_DAMPING_COEFF * (mass1 + mass2)
 
 
-def _n_samples(delta_t, duration):
+def _n_samples(delta_t: float, duration: float) -> int:
     """Number of samples of a ``duration`` s segment at ``delta_t``; it must be a whole, even number (so the
     one-sided spectrum has ``N/2 + 1`` bins)."""
     if not (delta_t > 0 and duration > 0):
@@ -70,7 +70,8 @@ def _n_samples(delta_t, duration):
 
 
 @lru_cache(maxsize=256)
-def _template_power_cached(mass1, mass2, spin1z, spin2z, approximant, f_lower, delta_t, duration):
+def _template_power_cached(mass1: float, mass2: float, spin1z: float, spin2z: float, approximant: str,
+                           f_lower: float, delta_t: float, duration: float) -> FrequencySeries:
     """Generate the template, zero-pad it to the segment and return ``|h(f)|^2``. Cached on all arguments, so the
     caller (``template_power``) must pass hashable values and hand out copies."""
     n = _n_samples(delta_t, duration)
@@ -88,7 +89,9 @@ def _template_power_cached(mass1, mass2, spin1z, spin2z, approximant, f_lower, d
     return abs(hp.to_frequencyseries()) ** 2
 
 
-def template_power(mass1, mass2, *, spin1z=0.0, spin2z=0.0, approximant="IMRPhenomD", f_lower, delta_t, duration):
+def template_power(mass1: float, mass2: float, *, spin1z: float = 0.0, spin2z: float = 0.0,
+                   approximant: str = "IMRPhenomD", f_lower: float, delta_t: float,
+                   duration: float) -> FrequencySeries:
     """``|h_+(f)|^2`` of the template on the frequency grid of a segment of ``duration`` s sampled at ``delta_t``.
 
     Returns a real ``FrequencySeries`` with ``duration / (2 delta_t) + 1`` bins and ``delta_f = 1 / duration``.
@@ -100,8 +103,9 @@ def template_power(mass1, mass2, *, spin1z=0.0, spin2z=0.0, approximant="IMRPhen
     return power.copy()
 
 
-def preprocess(mass1, mass2, *, spin1z=0.0, spin2z=0.0, approximant="IMRPhenomD", f_lower, delta_t, duration,
-               qnm_factor=10):
+def preprocess(mass1: float, mass2: float, *, spin1z: float = 0.0, spin2z: float = 0.0,
+               approximant: str = "IMRPhenomD", f_lower: float, delta_t: float, duration: float,
+               qnm_factor: float = 10) -> TemplateInputs:
     """Template inputs of one event: ``TemplateInputs(tau_minus, tau_plus, h_power)``.
 
     Parameters

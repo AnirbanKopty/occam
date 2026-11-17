@@ -13,13 +13,14 @@ summed over the bins ``kmin <= k < kmax``. These are the paper's C and C_bar = r
 so rho_hat_CC = C / C_bar.
 """
 import numpy as np
+from numpy.typing import ArrayLike
 from pycbc.filter.matchedfilter import get_cutoff_indices
 from pycbc.types import TimeSeries
 
 __all__ = ["band_indices", "variance_term", "cross_correlate"]
 
 
-def band_indices(f_lower, f_upper, delta_f, n_freq):
+def band_indices(f_lower: float, f_upper: float | None, delta_f: float, n_freq: int) -> tuple[int, int]:
     """Frequency-bin range ``[kmin, kmax)`` of the band, as PyCBC's ``sigma`` and ``matched_filter`` use.
 
     Parameters
@@ -40,17 +41,18 @@ def band_indices(f_lower, f_upper, delta_f, n_freq):
     return get_cutoff_indices(f_lower, f_upper, delta_f, n_time)
 
 
-def variance_term(h1_power, psd1, psd2, mu_eff, T):
+def variance_term(h1_power: np.ndarray, psd1: np.ndarray, psd2: np.ndarray, mu_eff: float, T: float) -> np.ndarray:
     """``V = 4 xi = 2 P (mu_eff S1 + S2) + T S1 S2`` (paper Eq. 12 times 4)."""
     return 2 * h1_power * (mu_eff * psd1 + psd2) + T * psd1 * psd2
 
 
-def _as_array(x):
+def _as_array(x: ArrayLike) -> np.ndarray:
     """The data of a PyCBC series (without copying) or any array-like, as a NumPy array."""
     return x.numpy() if hasattr(x, "numpy") else np.asarray(x)
 
 
-def cross_correlate(s1, s2, h1_power, psd1, psd2, mu_eff, T, delta_f, kmin, kmax):
+def cross_correlate(s1: ArrayLike, s2: ArrayLike, h1_power: ArrayLike, psd1: ArrayLike, psd2: ArrayLike,
+                    mu_eff: float, T: float, delta_f: float, kmin: int, kmax: int) -> tuple[float, float]:
     """Raw cross-correlation ``C`` and its normalization ``C_bar`` of two frequency-domain streams.
 
     Parameters

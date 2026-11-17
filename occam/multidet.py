@@ -8,12 +8,12 @@ call of ``occam.core.occam_term``. The terms are combined as
 so each term is weighted by ``C_bar = rho_bar_CC^2``. Per term the louder stream (by SNR) is side 1 and gives the
 template power; which event is louder can differ between terms.
 """
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
 
 from pycbc.types import FrequencySeries, TimeSeries
 
-from .core import TermResult, occam_term, order_by_snr
+from .core import Tau, TermResult, occam_term, order_by_snr
 from .preprocess import preprocess
 
 __all__ = ["Stream", "Event", "DetectorTerm", "MultiDetResult", "detector_pairs", "rho_multidet"]
@@ -34,15 +34,16 @@ class Event:
 
     ``tau_minus`` and ``tau_plus`` may be None if the event is only used with ``chop=False``.
     """
-    streams: Dict[str, Stream]
+    streams: dict[str, Stream]
     h_power: FrequencySeries
-    tau_minus: Optional[float] = None
-    tau_plus: Optional[float] = None
+    tau_minus: float | None = None
+    tau_plus: float | None = None
     name: str = ""
 
     @classmethod
-    def from_template(cls, streams, mass1, mass2, *, spin1z=0.0, spin2z=0.0, approximant="IMRPhenomD", f_lower,
-                      qnm_factor=10, name=""):
+    def from_template(cls, streams: Mapping[str, Stream], mass1: float, mass2: float, *, spin1z: float = 0.0,
+                      spin2z: float = 0.0, approximant: str = "IMRPhenomD", f_lower: float, qnm_factor: float = 10,
+                      name: str = "") -> "Event":
         """Event with ``tau_minus``, ``tau_plus`` and ``h_power`` from ``occam.preprocess`` on the streams' grid."""
         if not streams:
             raise ValueError("an event needs at least one stream")
@@ -53,7 +54,7 @@ class Event:
                    name=name)
 
     @property
-    def tau(self):
+    def tau(self) -> Tau | None:
         return None if self.tau_minus is None or self.tau_plus is None else (self.tau_minus, self.tau_plus)
 
 
@@ -69,28 +70,28 @@ class DetectorTerm:
 @dataclass(frozen=True)
 class MultiDetResult:
     """All terms of a pair of events and their combination."""
-    terms: List[DetectorTerm] = field(default_factory=list)
-    o_sky: Optional[float] = None
+    terms: list[DetectorTerm] = field(default_factory=list)
+    o_sky: float | None = None
 
     @property
-    def C_sum(self):
+    def C_sum(self) -> float:
         return sum(t.result.C for t in self.terms)
 
     @property
-    def C_bar_sum(self):
+    def C_bar_sum(self) -> float:
         return sum(t.result.C_bar for t in self.terms)
 
     @property
-    def rho_multidet(self):
+    def rho_multidet(self) -> float:
         """Eq. 18: ``sum C / sum C_bar`` over the terms."""
         return self.C_sum / self.C_bar_sum
 
     @property
-    def rho_multidet_sky(self):
+    def rho_multidet_sky(self) -> float | None:
         """``rho_multidet * O_sky``, or None without a sky overlap."""
         return None if self.o_sky is None else self.rho_multidet * self.o_sky
 
-    def term(self, ifo_a, ifo_b):
+    def term(self, ifo_a: str, ifo_b: str) -> DetectorTerm:
         """The term of ``ifo_a`` (event A) with ``ifo_b`` (event B)."""
         for t in self.terms:
             if (t.ifo_a, t.ifo_b) == (ifo_a, ifo_b):
@@ -98,7 +99,8 @@ class MultiDetResult:
         raise KeyError(f"no term {ifo_a}:{ifo_b}")
 
 
-def detector_pairs(ifos_a, ifos_b, pairs="all") -> List[Tuple[str, str]]:
+def detector_pairs(ifos_a: Iterable[str], ifos_b: Iterable[str],
+                   pairs: str | Sequence[str] = "all") -> list[tuple[str, str]]:
     """Detector pairs ``(ifo_a, ifo_b)`` to correlate.
 
     ``pairs``: ``"all"`` (every A detector with every B detector, in the given order), ``"same"`` (``k = l`` only, for
@@ -124,7 +126,8 @@ def detector_pairs(ifos_a, ifos_b, pairs="all") -> List[Tuple[str, str]]:
     return out
 
 
-def rho_multidet(event_a, event_b, pairs="all", o_sky=None, *, f_lower, f_upper=None, chop=True):
+def rho_multidet(event_a: Event, event_b: Event, pairs: str | Sequence[str] = "all", o_sky: float | None = None, *,
+                 f_lower: float, f_upper: float | None = None, chop: bool = True) -> MultiDetResult:
     """``rho_multidet`` of two events (paper Eq. 18), with every term.
 
     Parameters
@@ -146,7 +149,7 @@ def rho_multidet(event_a, event_b, pairs="all", o_sky=None, *, f_lower, f_upper=
             if ev.tau is None:
                 raise ValueError(f"{label} has no tau_minus / tau_plus; they are needed with chop=True")
 
-    terms = []
+    terms: list[DetectorTerm] = []
     for ifo_a, ifo_b in detector_pairs(event_a.streams, event_b.streams, pairs):
         side_a, side_b = (event_a, event_a.streams[ifo_a]), (event_b, event_b.streams[ifo_b])
         (ev1, st1), (ev2, st2), swapped = order_by_snr(side_a, side_b, side_a[1].snr, side_b[1].snr)

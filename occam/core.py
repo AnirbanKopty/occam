@@ -12,15 +12,18 @@ Steps of ``occam_term`` (stream 1 is the louder one, rho_1 >= rho_2):
 5. Kernel: ``C`` and ``C_bar`` (``occam.kernel.cross_correlate``), and ``rho_hat = C / C_bar``.
 """
 import warnings
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 import numpy as np
 from pycbc.types import FrequencySeries, TimeSeries
 
 from .kernel import band_indices, cross_correlate
 
-__all__ = ["TermResult", "order_by_snr", "segment_edges", "chop_window", "chop_strain", "alignment_shift",
+__all__ = ["Tau", "TermResult", "order_by_snr", "segment_edges", "chop_window", "chop_strain", "alignment_shift",
            "half_widths", "overlap_duration", "optimal_snr_sq", "occam_term"]
+
+Tau = tuple[float, float]     # (tau_minus, tau_plus): time kept before and after the merger, s
+_S = TypeVar("_S")            # whatever order_by_snr is given for one stream
 
 
 class TermResult(NamedTuple):
@@ -32,7 +35,7 @@ class TermResult(NamedTuple):
     T: float          # overlap duration of the two chopped streams, s
 
 
-def order_by_snr(a, b, rho_a, rho_b):
+def order_by_snr(a: _S, b: _S, rho_a: float, rho_b: float) -> tuple[_S, _S, bool]:
     """Order two streams so that the louder comes first: ``(louder, quieter, swapped)``.
 
     ``a`` and ``b`` can be anything (e.g. tuples of a stream's inputs). A tie keeps ``a`` first.
@@ -42,13 +45,14 @@ def order_by_snr(a, b, rho_a, rho_b):
     return a, b, False
 
 
-def segment_edges(strain):
+def segment_edges(strain: TimeSeries) -> tuple[float, float]:
     """GPS start and end of a segment: ``(start, start + N delta_t)``."""
     start = float(strain.start_time)
     return start, start + len(strain) * strain.delta_t
 
 
-def chop_window(strain, t_coa, tau_minus, tau_plus, name="strain"):
+def chop_window(strain: TimeSeries, t_coa: float, tau_minus: float, tau_plus: float,
+                name: str = "strain") -> tuple[float, float]:
     """Window ``[t_coa - tau_minus, t_coa + tau_plus]`` in GPS, clipped to the segment (with a warning)."""
     start, end = segment_edges(strain)
     w_minus, w_plus = t_coa - tau_minus, t_coa + tau_plus
@@ -58,7 +62,7 @@ def chop_window(strain, t_coa, tau_minus, tau_plus, name="strain"):
     return max(w_minus, start), min(w_plus, end)
 
 
-def chop_strain(strain, w_minus, w_plus):
+def chop_strain(strain: TimeSeries, w_minus: float, w_plus: float) -> TimeSeries:
     """The strain inside ``[w_minus, w_plus]`` (GPS; edges snap down to samples), zero elsewhere, full length.
     """
     piece = strain.time_slice(w_minus, w_plus)
@@ -69,12 +73,13 @@ def chop_strain(strain, w_minus, w_plus):
     return TimeSeries(data, delta_t=strain.delta_t, epoch=strain.start_time)
 
 
-def alignment_shift(s1, s2, t_coa1, t_coa2):
+def alignment_shift(s1: TimeSeries, s2: TimeSeries, t_coa1: float, t_coa2: float) -> float:
     """``Delta`` (s) by which stream 1 is shifted so its merger sits at the sample position of stream 2's merger."""
     return (t_coa2 - float(s2.start_time)) - (t_coa1 - float(s1.start_time))
 
 
-def half_widths(strain, t_coa, tau_minus=None, tau_plus=None):
+def half_widths(strain: TimeSeries, t_coa: float, tau_minus: float | None = None,
+                tau_plus: float | None = None) -> Tau:
     """Window half-widths ``(tau_minus, tau_plus)`` around ``t_coa`` after clipping to the segment, in s.
 
     ``None`` means the whole segment on that side. Computed from ``t_coa - start`` (exact in floating point), not
@@ -87,7 +92,7 @@ def half_widths(strain, t_coa, tau_minus=None, tau_plus=None):
     return before, after
 
 
-def overlap_duration(widths1, widths2):
+def overlap_duration(widths1: Tau, widths2: Tau) -> float:
     """Overlap ``T`` of two windows once their mergers are aligned: ``min(tau_+) + min(tau_-)``.
 
     ``widths`` are the clipped half-widths ``(tau_minus, tau_plus)`` (see ``half_widths``). This equals
@@ -96,13 +101,15 @@ def overlap_duration(widths1, widths2):
     return min(widths1[1], widths2[1]) + min(widths1[0], widths2[0])
 
 
-def optimal_snr_sq(power, psd, delta_f, kmin, kmax):
+def optimal_snr_sq(power: np.ndarray, psd: np.ndarray, delta_f: float, kmin: int, kmax: int) -> float:
     """``sigma^2[P; S] = 4 delta_f sum_k P_k / S_k`` over ``kmin <= k < kmax`` (PyCBC ``sigmasq`` of a template with
     ``|h(f)|^2 = P``)."""
     return 4.0 * delta_f * float(np.sum(power[kmin:kmax] / psd[kmin:kmax]))
 
 
-def _check_inputs(s1, s2, h1_power, psd1, psd2, rho1, rho2, t_coa1, t_coa2, f_lower):
+def _check_inputs(s1: TimeSeries, s2: TimeSeries, h1_power: FrequencySeries, psd1: FrequencySeries,
+                  psd2: FrequencySeries, rho1: float, rho2: float, t_coa1: float, t_coa2: float,
+                  f_lower: float) -> tuple[int, float]:
     """Check types, matching grids, SNR order, merger times and ``f_lower`` of ``occam_term``'s inputs; raise on the
     first problem. Returns the number of frequency bins and ``delta_f`` of the segments."""
     for name, x in (("s1", s1), ("s2", s2)):
@@ -138,7 +145,7 @@ def _check_inputs(s1, s2, h1_power, psd1, psd2, rho1, rho2, t_coa1, t_coa2, f_lo
     return n_freq, delta_f
 
 
-def _check_tau(name, tau):
+def _check_tau(name: str, tau: Tau | None) -> Tau:
     """Check a chop window ``(tau_minus, tau_plus)``: given, non-negative, with a positive sum. Returns it as
     floats."""
     if tau is None:
@@ -149,8 +156,9 @@ def _check_tau(name, tau):
     return float(tau_minus), float(tau_plus)
 
 
-def occam_term(s1, s2, t_coa1, t_coa2, tau1, tau2, h1_power, psd1, psd2, rho1, rho2, *, f_lower, f_upper=None,
-               chop=True):
+def occam_term(s1: TimeSeries, s2: TimeSeries, t_coa1: float, t_coa2: float, tau1: Tau | None, tau2: Tau | None,
+               h1_power: FrequencySeries, psd1: FrequencySeries, psd2: FrequencySeries, rho1: float, rho2: float, *,
+               f_lower: float, f_upper: float | None = None, chop: bool = True) -> TermResult:
     """One OCCAM term: ``C``, ``C_bar`` and ``rho_hat_CC = C / C_bar`` of two strains.
 
     Parameters
