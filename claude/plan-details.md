@@ -46,8 +46,11 @@ $t^\mathrm{end}_i = t^\mathrm{start}_i + N\,\delta t$.
 - $T$ uses the unsnapped edges $w_i^\pm$, as the study does.
 
 **D3.2 Align** (as `align_and_overlap`).
-- $\Delta = (t_{\mathrm{coa},2} - t^\mathrm{start}_2) - (t_{\mathrm{coa},1} - t^\mathrm{start}_1)$, then
-  `s1.cyclic_time_shift(Delta)` (frequency-domain phase, sub-sample).
+- $\Delta = (t_{\mathrm{coa},2} - t^\mathrm{start}_2) - (t_{\mathrm{coa},1} - t^\mathrm{start}_1)$, applied as the
+  phase factor $e^{-2\pi i f\Delta}$ on $\tilde s_1$ (PyCBC `FrequencySeries.cyclic_time_shift`), on the spectrum the
+  kernel needs anyway: sub-sample, and no extra FFTs. Shifting in time first (`TimeSeries.cyclic_time_shift`, as the
+  core did until 2026-11-18) gives the same spectrum to about $10^{-15}$, but costs an FFT and an inverse FFT more:
+  about 10 ms of a 24 ms term on 146 s segments.
 - The study shifts the first event's stream; the core shifts the louder one. The result is the same: shifting $s_1$ by
   $+\Delta$ or $s_2$ by $-\Delta$ multiplies $\tilde s_1^*\tilde s_2$ by the same phase. Only rounding differs.
 - The shift is cyclic. With `chop=True`, if the shifted window $[a^-, a^+]$ (D3.3) stays inside $[0, N\,\delta t]$,

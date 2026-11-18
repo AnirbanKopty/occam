@@ -1,7 +1,9 @@
 """Multi-detector OCCAM: rho_multi-det of two events seen by several detectors (paper Eq. 18).
 
 Every detector pair ``(k, l)``, with ``k`` from event A's detectors and ``l`` from event B's (``k = l`` included), is one
-call of ``occam.core.occam_term``. The terms are combined as
+OCCAM term (``occam.core.term_from_spectra``). A stream's chop window and spectrum do not depend on the stream it is
+correlated with, so each (event, detector) stream is chopped and transformed once per call (``occam.core.chop_spectrum``)
+and serves all its terms. The terms are combined as
 
     rho_multidet = sum_kl C_kl / sum_kl C_bar_kl,
 
@@ -13,7 +15,7 @@ from dataclasses import dataclass, field
 
 from pycbc.types import FrequencySeries, TimeSeries
 
-from .core import Tau, TermResult, occam_term, order_by_snr
+from .core import StreamSpectrum, Tau, TermResult, _chop_spectrum, order_by_snr, term_from_spectra
 from .preprocess import preprocess
 
 __all__ = ["Stream", "Event", "DetectorTerm", "MultiDetResult", "detector_pairs", "rho_multidet"]
@@ -138,22 +140,36 @@ def rho_multidet(event_a: Event, event_b: Event, pairs: str | Sequence[str] = "a
     o_sky : float, optional
         Sky-map overlap; ``MultiDetResult.rho_multidet_sky`` is then ``rho_multidet * o_sky``.
     f_lower, f_upper, chop
-        Passed to ``occam.core.occam_term`` for every term.
+        As for ``occam.core.occam_term``, for every term.
 
     Returns
     -------
     MultiDetResult
+
+    Each stream used by a term is chopped and transformed once (``occam.core.chop_spectrum``); a call holds one
+    spectrum per stream, about 1.2 MB for 146 s at 1024 Hz.
     """
     if chop:
         for label, ev in (("event_a", event_a), ("event_b", event_b)):
             if ev.tau is None:
                 raise ValueError(f"{label} has no tau_minus / tau_plus; they are needed with chop=True")
 
+    spectra: dict[tuple[str, str], StreamSpectrum] = {}
+
+    def spectrum(label: str, event: Event, ifo: str) -> StreamSpectrum:
+        """The stream of ``event`` in ``ifo``, chopped and transformed on first use and kept for its other terms."""
+        if (label, ifo) not in spectra:
+            st = event.streams[ifo]
+            names = (f"{label} in {ifo}", f"t_coa of {label} in {ifo}", f"tau of {label}")
+            spectra[label, ifo] = _chop_spectrum(st.strain, st.t_coa, event.tau, chop, names)
+        return spectra[label, ifo]
+
     terms: list[DetectorTerm] = []
     for ifo_a, ifo_b in detector_pairs(event_a.streams, event_b.streams, pairs):
-        side_a, side_b = (event_a, event_a.streams[ifo_a]), (event_b, event_b.streams[ifo_b])
-        (ev1, st1), (ev2, st2), swapped = order_by_snr(side_a, side_b, side_a[1].snr, side_b[1].snr)
-        result = occam_term(st1.strain, st2.strain, st1.t_coa, st2.t_coa, ev1.tau, ev2.tau, ev1.h_power,
-                            st1.psd, st2.psd, st1.snr, st2.snr, f_lower=f_lower, f_upper=f_upper, chop=chop)
+        side_a = (event_a, event_a.streams[ifo_a], spectrum("event_a", event_a, ifo_a))
+        side_b = (event_b, event_b.streams[ifo_b], spectrum("event_b", event_b, ifo_b))
+        (ev1, st1, sp1), (ev2, st2, sp2), swapped = order_by_snr(side_a, side_b, side_a[1].snr, side_b[1].snr)
+        result = term_from_spectra(sp1, sp2, ev1.h_power, st1.psd, st2.psd, st1.snr, st2.snr, f_lower=f_lower,
+                                   f_upper=f_upper)
         terms.append(DetectorTerm(ifo_a=ifo_a, ifo_b=ifo_b, swapped=swapped, result=result))
     return MultiDetResult(terms=terms, o_sky=o_sky)

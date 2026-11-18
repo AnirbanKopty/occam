@@ -1,7 +1,10 @@
+import warnings
+
 import numpy as np
 import pytest
 
-from occam.core import occam_term
+from occam import multidet
+from occam.core import _chop_spectrum, occam_term, order_by_snr
 from occam.multidet import Event, MultiDetResult, Stream, detector_pairs, rho_multidet
 from occam.preprocess import preprocess
 from synthetic import DELTA_T, F_LOWER, design_psd, noise, signal, virgo_psd
@@ -30,6 +33,13 @@ def make_event(spec, masses=MASSES, ifos=IFOS, seed=None, snrs=None):
     return Event.from_template(streams, *masses, f_lower=F_LOWER)
 
 
+def assert_same_term(a, b):
+    """Two TermResults agree up to FFT rounding: PyCBC's FFT of the same data can differ in the last bit between
+    calls (about 4e-16), so two computations of one term are not always bit-identical."""
+    for field, x, y in zip(a._fields, a, b):
+        assert x == pytest.approx(y, rel=1e-12), field
+
+
 @pytest.fixture(scope="module")
 def zero_noise():
     return make_event(A), make_event(B)
@@ -49,8 +59,9 @@ def test_one_detector_equals_the_core(noisy):
     sa, sb = a.streams["H1"], b.streams["H1"]                         # A is louder in H1
     core = occam_term(sa.strain, sb.strain, sa.t_coa, sb.t_coa, a.tau, b.tau, a.h_power, sa.psd, sb.psd,
                       sa.snr, sb.snr, f_lower=F_LOWER)
-    assert len(r.terms) == 1 and r.terms[0].result == core and not r.terms[0].swapped
-    assert r.rho_multidet == core.rho_hat
+    assert len(r.terms) == 1 and not r.terms[0].swapped
+    assert_same_term(r.terms[0].result, core)
+    assert r.rho_multidet == r.terms[0].result.rho_hat
 
 
 def test_repeated_detector_equals_one_term(noisy):
@@ -150,3 +161,39 @@ def test_chop_needs_tau(noisy):
     with pytest.raises(ValueError, match="event_a has no tau"):
         rho_multidet(a, eb, f_lower=F_LOWER)
     assert rho_multidet(a, eb, f_lower=F_LOWER, chop=False).rho_multidet > 0
+
+
+# --------------------------------------------------------------------------------------------- one FFT per stream
+@pytest.mark.parametrize("chop", [True, False])
+def test_every_term_equals_occam_term(noisy, chop):
+    ea, eb = noisy
+    r = rho_multidet(ea, eb, f_lower=F_LOWER, chop=chop)
+    for t in r.terms:
+        sa, sb = ea.streams[t.ifo_a], eb.streams[t.ifo_b]
+        (e1, s1), (e2, s2), swapped = order_by_snr((ea, sa), (eb, sb), sa.snr, sb.snr)
+        assert swapped == t.swapped
+        assert_same_term(t.result, occam_term(s1.strain, s2.strain, s1.t_coa, s2.t_coa, e1.tau, e2.tau, e1.h_power,
+                                              s1.psd, s2.psd, s1.snr, s2.snr, f_lower=F_LOWER, chop=chop))
+
+
+@pytest.mark.parametrize("pairs, n_streams", [("all", 6), ("same", 6), (["H1:L1", "L1:L1"], 3)])
+def test_each_stream_is_transformed_once(noisy, monkeypatch, pairs, n_streams):
+    streams = []
+
+    def counting(strain, t_coa, tau, chop, names):
+        streams.append(names[0])
+        return _chop_spectrum(strain, t_coa, tau, chop, names)
+
+    monkeypatch.setattr(multidet, "_chop_spectrum", counting)
+    rho_multidet(*noisy, pairs=pairs, f_lower=F_LOWER)
+    assert len(streams) == n_streams == len(set(streams))
+
+
+def test_clipped_stream_warns_once_with_its_event_and_detector(noisy):
+    ea, eb = noisy
+    a = Event(streams=ea.streams, h_power=ea.h_power, tau_minus=30.0, tau_plus=ea.tau_plus)   # longer than the data
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        rho_multidet(a, eb, f_lower=F_LOWER)
+    clipped = sorted(str(w.message).split(" [")[0] for w in caught if "clipped" in str(w.message))
+    assert clipped == [f"the chop window of event_a in {ifo}" for ifo in sorted(IFOS)]           # once per stream
