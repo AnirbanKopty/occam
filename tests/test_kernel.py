@@ -11,7 +11,7 @@ F_LOWER = 20.0
 
 
 def random_inputs(seed, same_psd=False):
-    """Random frequency-domain streams, template and PSDs at strain-like scales."""
+    """Random frequency-domain strains, template and PSDs at strain-like scales."""
     rng = np.random.default_rng(seed)
 
     def cplx(scale):
@@ -88,7 +88,7 @@ def test_rejects_time_series():
     x = random_inputs(5)
     p = np.abs(x["template"]) ** 2
     ts = TimeSeries(np.zeros(2 * (N_FREQ - 1)), delta_t=1 / 1024)
-    with pytest.raises(TypeError, match=r"s1 is a TimeSeries.*s1\.to_frequencyseries\(\)"):
+    with pytest.raises(TypeError, match=r"stilde1 is a TimeSeries.*stilde1\.to_frequencyseries\(\)"):
         cross_correlate(ts, x["s2"], p, x["psd1"], x["psd2"], 1.0, 1.0, DELTA_F, 80, 2048)
-    with pytest.raises(TypeError, match="s2 is a TimeSeries"):
+    with pytest.raises(TypeError, match="stilde2 is a TimeSeries"):
         cross_correlate(x["s1"], ts, p, x["psd1"], x["psd2"], 1.0, 1.0, DELTA_F, 80, 2048)

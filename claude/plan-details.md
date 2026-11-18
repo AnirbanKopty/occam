@@ -26,7 +26,7 @@ Each failed check raises `ValueError` naming the input.
 - $f_\mathrm{low} > 0$; both PSDs finite and $> 0$ inside the band.
 
 ## D3. Core step details
-Notation: subscript $i \in \{1, 2\}$ is the stream; superscript $\pm$ is the window edge after ($+$) or before ($-$)
+Notation: subscript $i \in \{1, 2\}$ is the strain; superscript $\pm$ is the window edge after ($+$) or before ($-$)
 the merger, as in $\tau_\pm^i$. Each segment spans $[t^\mathrm{start}_i, t^\mathrm{end}_i]$ with
 $t^\mathrm{end}_i = t^\mathrm{start}_i + N\,\delta t$.
 
@@ -47,11 +47,11 @@ $t^\mathrm{end}_i = t^\mathrm{start}_i + N\,\delta t$.
 
 **D3.2 Align** (as `align_and_overlap`).
 - $\Delta = (t_{\mathrm{coa},2} - t^\mathrm{start}_2) - (t_{\mathrm{coa},1} - t^\mathrm{start}_1)$, applied as the
-  phase factor $e^{-2\pi i f\Delta}$ on $\tilde s_1$ (PyCBC `FrequencySeries.cyclic_time_shift`), on the spectrum the
-  kernel needs anyway: sub-sample, and no extra FFTs. Shifting in time first (`TimeSeries.cyclic_time_shift`, as the
-  core did until 2026-11-18) gives the same spectrum to about $10^{-15}$, but costs an FFT and an inverse FFT more:
-  about 10 ms of a 24 ms term on 146 s segments.
-- The study shifts the first event's stream; the core shifts the louder one. The result is the same: shifting $s_1$ by
+  phase factor $e^{-2\pi i f\Delta}$ on $\tilde s_1$ (PyCBC `FrequencySeries.cyclic_time_shift`), the frequency-domain
+  strain the kernel needs anyway: sub-sample, and no extra FFTs. Shifting in time first (`TimeSeries.cyclic_time_shift`,
+  as the core did until 2026-11-18) gives the same $\tilde s_1$ to about $10^{-15}$, but costs an FFT and an inverse
+  FFT more: about 10 ms of a 24 ms term on 146 s segments.
+- The study shifts the first event's strain; the core shifts the louder one. The result is the same: shifting $s_1$ by
   $+\Delta$ or $s_2$ by $-\Delta$ multiplies $\tilde s_1^*\tilde s_2$ by the same phase. Only rounding differs.
 - The shift is cyclic. With `chop=True`, if the shifted window $[a^-, a^+]$ (D3.3) stays inside $[0, N\,\delta t]$,
   the wrapped part is zeros. Otherwise, and always with `chop=False`, the wrapped end of $s_1$ stays inside the
@@ -130,9 +130,9 @@ $$
   scope.
 
 ## D5. Multi-detector details
-- Implemented in `occam/multidet.py`: `Stream(strain, t_coa, psd, snr)`; `Event(streams, h_power, tau_minus=None,
-  tau_plus=None, name="")` with `Event.from_template(streams, mass1, mass2, ..., f_lower)` (runs `preprocess` once
-  per event); `rho_multidet(event_a, event_b, pairs="all", o_sky=None, *, f_lower, f_upper=None, chop=True)` →
+- Implemented in `occam/multidet.py`: `DetectorStrain(strain, t_coa, psd, snr)`; `Event(strains, h_power,
+  tau_minus=None, tau_plus=None, name="")` with `Event.from_template(strains, mass1, mass2, ..., f_lower)` (runs
+  `preprocess` once per event); `rho_multidet(event_a, event_b, pairs="all", o_sky=None, *, f_lower, f_upper=None, chop=True)` →
   `MultiDetResult(terms, o_sky)` with `rho_multidet`, `rho_multidet_sky`, `C_sum`, `C_bar_sum`, `term(ifo_a, ifo_b)`.
 - `order_by_snr(a, b, rho_a, rho_b)` → `(louder, quieter, swapped)`; a tie keeps A first (study:
   `swapped = rho_A < rho_B`).
@@ -222,10 +222,10 @@ $$
   - Noise and signal were generated on the fly (`src.bak.interferometer.InterferometerStrain`, seeds
     `536733 + i` / `536733 + 1146 + i` for lensed, `865367 + i` for unlensed). No strains were saved.
 - **No search** (`SNRge10`):
-  - $t_\mathrm{coa}$ = `injection_time` for both streams, so $\Delta = 0$;
+  - $t_\mathrm{coa}$ = `injection_time` for both strains, so $\Delta = 0$;
   - $\tau_\pm$ from the injected detector-frame masses $m(1+z_\mathrm{src})$;
   - $\rho$ = optimal SNRs;
-  - template = the louder stream's own injection (`ifo_strain.injection`, projected and lensed), not a trigger
+  - template = the louder strain's own injection (`ifo_strain.injection`, projected and lensed), not a trigger
     template. In occam terms, `h1_power` = $|\tilde h_\mathrm{inj}|^2$, and the scaling to $\rho_1$ is then the
     identity.
 - **With search** (`SNRge10_wSearch`):
@@ -236,7 +236,7 @@ $$
   - masses = `tbank[trigger_idx]` from `data/template_bank/generate/fitting_factor/GeomTBankNonSpinM8-100-fl20-eta-O4d/tbank.xml`;
   - the template is the louder trigger's plus template ($\iota = 0$), scaled to its MF SNR, so it matches
     `preprocess`;
-  - the study aligns by shifting stream 2 by $-\Delta$ instead of stream 1 by $+\Delta$ (same result, D3.2);
+  - the study aligns by shifting strain 2 by $-\Delta$ instead of strain 1 by $+\Delta$ (same result, D3.2);
   - its `resize_waveform` truncates a template longer than the segment, where `preprocess` raises an error.
 - **Both:** $\mu = (\rho_2/\rho_1)^2$ with one PSD, which equals $\mu_\mathrm{eff}$; whole-segment fallback if a
   window does not fit.
@@ -246,7 +246,7 @@ $$
       these runs used; the current `src` injects at `t_gps`), parameters and seeds. Both runs share the same strains.
       Each test first checks that the study's recipe on the regenerated strains reproduces the pickle value.
 - [x] Injection convention (from `src.bak.waveform.resize_waveform`): $t^\mathrm{start} = 0$ and the merger at exactly
-      `injection_time` = 25.6 s in both streams; only the antenna pattern is applied, no detector time offset.
+      `injection_time` = 25.6 s in both strains; only the antenna pattern is applied, no detector time offset.
 - [x] Rows: the first 10 lensed rows and the first 10 unlensed rows of each run (your choice). A row whose window hits
       the whole-segment fallback is skipped (occam clips instead); none of these do.
 
@@ -254,7 +254,7 @@ $$
 - the study's recipe (its scripts' chop, alignment, ordering, template and the fork's `matched_filter_twodet_noslide`
   / `sigmasq_twodet` with `duration=T_overlap`) on the regenerated strains equals the pickle's `cc_peak` to $10^{-5}$;
 - `occam_term` on the same strains equals that recipe: $\hat\rho$ to $10^{-5}$ (the recipe's FFT slice placement, as
-  in D6.1), $\mu_\mathrm{eff}$ to $10^{-12}$, $T$ to $10^{-7}$ s. No search: `h1_power` = the louder stream's
+  in D6.1), $\mu_\mathrm{eff}$ to $10^{-12}$, $T$ to $10^{-7}$ s. No search: `h1_power` = the louder strain's
   $|\tilde h_\mathrm{inj}|^2$, $\tau_\pm$ from `occam.preprocess.tau_minus` / `tau_plus` with the injected masses.
   With search: `occam.preprocess.preprocess` with the trigger masses.
 

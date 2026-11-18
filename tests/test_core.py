@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from pycbc.types import FrequencySeries, TimeSeries
 
-from occam.core import (TermResult, chop_spectrum, chop_strain, half_widths, occam_term, optimal_snr_sq, order_by_snr,
-                        overlap_duration, term_from_spectra)
+from occam.core import (TermResult, _occam_term, chop_strain, chop_strain_fd, half_widths, occam_term, optimal_snr_sq,
+                        order_by_snr, overlap_duration)
 from occam.kernel import band_indices
 from occam.preprocess import preprocess
 from synthetic import DELTA_T, F_LOWER, SAMPLE_RATE, design_psd, noise, signal, zeros
@@ -185,7 +185,7 @@ def test_relabelled_start_time_changes_nothing(setup):
 
 
 def test_merger_position_in_the_segment_changes_nothing(setup):
-    """Rolling stream 1 by k samples, with its merger time, leaves the result unchanged."""
+    """Rolling strain 1 by k samples, with its merger time, leaves the result unchanged."""
     s1, s2 = noisy(setup, 27)
     k = -3 * SAMPLE_RATE + 17
     s1_rolled = TimeSeries(np.roll(s1.numpy(), k), delta_t=DELTA_T, epoch=START_A)
@@ -237,55 +237,53 @@ def test_input_checks(setup, case):
         run((setup["h1"], setup["h2"]), setup, **kw)
 
 
-# --------------------------------------------------------------------------------------------- per-stream and per-term parts
+# ------------------------------------------------------------------------------------- per-strain and per-term parts
 @pytest.mark.parametrize("chop", [True, False])
-def test_occam_term_is_chop_spectrum_then_term_from_spectra(setup, chop):
+def test_occam_term_equals_its_two_parts(setup, chop):
     s = noisy(setup, 40)
     tau = setup["tau"] if chop else None
-    sp1, sp2 = chop_spectrum(s[0], T_COA_A, tau, chop=chop), chop_spectrum(s[1], T_COA_B, tau, chop=chop)
-    split = term_from_spectra(sp1, sp2, setup["tmpl"].h_power, setup["psd"], setup["psd"], RHO1, RHO2,
-                              f_lower=F_LOWER)
+    sfd1, sfd2 = chop_strain_fd(s[0], T_COA_A, tau, chop=chop), chop_strain_fd(s[1], T_COA_B, tau, chop=chop)
+    split = _occam_term(sfd1, sfd2, setup["tmpl"].h_power, setup["psd"], setup["psd"], RHO1, RHO2, f_lower=F_LOWER)
     assert_same_term(split, run(s, setup, chop=chop))                 # the same operations in the same order
 
 
-def test_one_spectrum_serves_several_terms(setup):
-    """A term leaves its StreamSpectrum unchanged, so one spectrum can be reused: each term equals occam_term."""
+def test_one_fd_strain_serves_several_terms(setup):
+    """A term leaves its FDStrain unchanged, so one FDStrain can be reused: each term equals occam_term."""
     s1, s2 = noisy(setup, 41)
     s3 = setup["h2"] + noise(start=START_B, duration=DURATION, psd=setup["psd"], seed=42)
-    sp1 = chop_spectrum(s1, T_COA_A, setup["tau"])
-    before = sp1.spectrum.numpy().copy()
+    sfd1 = chop_strain_fd(s1, T_COA_A, setup["tau"])
+    before = sfd1.stilde.numpy().copy()
     for s in (s2, s3, s2):
-        sp = chop_spectrum(s, T_COA_B, setup["tau"])
-        r = term_from_spectra(sp1, sp, setup["tmpl"].h_power, setup["psd"], setup["psd"], RHO1, RHO2,
-                              f_lower=F_LOWER)
+        sfd = chop_strain_fd(s, T_COA_B, setup["tau"])
+        r = _occam_term(sfd1, sfd, setup["tmpl"].h_power, setup["psd"], setup["psd"], RHO1, RHO2, f_lower=F_LOWER)
         assert_same_term(r, run((s1, s), setup))
-    assert np.array_equal(sp1.spectrum.numpy(), before)
+    assert np.array_equal(sfd1.stilde.numpy(), before)
 
 
-def test_stream_spectrum(setup):
+def test_chop_strain_fd(setup):
     h = setup["h1"]
-    sp = chop_spectrum(h, T_COA_A, setup["tau"])
-    assert sp.merger == T_COA_A - START_A
-    assert sp.widths == half_widths(h, T_COA_A, *setup["tau"])
-    assert (sp.n, sp.delta_t, sp.chopped, len(sp.spectrum)) == (len(h), h.delta_t, True, len(h) // 2 + 1)
-    whole = chop_spectrum(h, T_COA_A, chop=False)                     # tau is not needed without chop
+    sfd = chop_strain_fd(h, T_COA_A, setup["tau"])
+    assert sfd.merger_offset == T_COA_A - START_A
+    assert sfd.widths == half_widths(h, T_COA_A, *setup["tau"])
+    assert (sfd.n_samples, sfd.delta_t, sfd.chopped, len(sfd.stilde)) == (len(h), h.delta_t, True, len(h) // 2 + 1)
+    whole = chop_strain_fd(h, T_COA_A, chop=False)                     # tau is not needed without chop
     assert whole.widths == half_widths(h, T_COA_A) and not whole.chopped
     fft = h.to_frequencyseries().numpy()                               # equal up to FFT rounding (see assert_same_term)
-    np.testing.assert_allclose(whole.spectrum.numpy(), fft, rtol=0, atol=1e-12 * np.max(np.abs(fft)))
+    np.testing.assert_allclose(whole.stilde.numpy(), fft, rtol=0, atol=1e-12 * np.max(np.abs(fft)))
 
 
 def test_split_checks(setup):
     h1, h2, psd = setup["h1"], setup["h2"], setup["psd"]
     with pytest.raises(TypeError, match="strain must be a pycbc TimeSeries"):
-        chop_spectrum(h1.numpy(), T_COA_A, setup["tau"])
+        chop_strain_fd(h1.numpy(), T_COA_A, setup["tau"])
     with pytest.raises(ValueError, match="t_coa="):
-        chop_spectrum(h1, START_A - 1.0, setup["tau"])
+        chop_strain_fd(h1, START_A - 1.0, setup["tau"])
     with pytest.raises(ValueError, match="tau is needed"):
-        chop_spectrum(h1, T_COA_A)
-    sp1, sp2 = chop_spectrum(h1, T_COA_A, setup["tau"]), chop_spectrum(h2, T_COA_B, setup["tau"])
-    short = chop_spectrum(TimeSeries(h2.numpy()[:-2], delta_t=DELTA_T, epoch=START_B), T_COA_B, setup["tau"])
+        chop_strain_fd(h1, T_COA_A)
+    sfd1, sfd2 = chop_strain_fd(h1, T_COA_A, setup["tau"]), chop_strain_fd(h2, T_COA_B, setup["tau"])
+    short = chop_strain_fd(TimeSeries(h2.numpy()[:-2], delta_t=DELTA_T, epoch=START_B), T_COA_B, setup["tau"])
     common = (setup["tmpl"].h_power, psd, psd)
     with pytest.raises(ValueError, match="different lengths"):
-        term_from_spectra(sp1, short, *common, RHO1, RHO2, f_lower=F_LOWER)
+        _occam_term(sfd1, short, *common, RHO1, RHO2, f_lower=F_LOWER)
     with pytest.raises(ValueError, match="order_by_snr"):
-        term_from_spectra(sp1, sp2, *common, RHO2, RHO1, f_lower=F_LOWER)
+        _occam_term(sfd1, sfd2, *common, RHO2, RHO1, f_lower=F_LOWER)

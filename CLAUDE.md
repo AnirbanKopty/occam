@@ -5,7 +5,7 @@
   $\hat\rho_\mathrm{CC} = C/\bar C$. Do not write maths as Unicode (`ρ̂`, `μ_rel`, `Σ`) outside code blocks.
 - Inside code blocks and INI/CLI examples, use plain ASCII names (`rho_hat`, `mu_eff`, `T_overlap`).
 - The relative magnification estimated from MF SNRs is $\mu_\mathrm{eff}$ (code `mu_eff`), never $\mu_\mathrm{rel}$: it
-  includes the antenna-power ratio of the two streams. Keep $\mu_\mathrm{rel}$ for the lens's true relative
+  includes the antenna-power ratio of the two strains. Keep $\mu_\mathrm{rel}$ for the lens's true relative
   magnification.
 
 ## Plans

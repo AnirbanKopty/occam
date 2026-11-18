@@ -9,23 +9,23 @@ core once per detector pair.
 |---|---|---|
 | $s_1$, $s_2$ | `s1`, `s2` | strains (PyCBC `TimeSeries`, with GPS start time); same sample rate and length |
 | $t_{\mathrm{coa},1}$, $t_{\mathrm{coa},2}$ | `t_coa1`, `t_coa2` | merger times (GPS) |
-| $\tau_-^{1}, \tau_+^{1}$; $\tau_-^{2}, \tau_+^{2}$ | `tau1 = (tau_minus, tau_plus)`, `tau2` | chop window of each stream: keep $t - t_\mathrm{coa} \in [-\tau_-, \tau_+]$ |
+| $\tau_-^{1}, \tau_+^{1}$; $\tau_-^{2}, \tau_+^{2}$ | `tau1 = (tau_minus, tau_plus)`, `tau2` | chop window of each strain: keep $t - t_\mathrm{coa} \in [-\tau_-, \tau_+]$ |
 | $\lvert\tilde h_1\rvert^2$ | `h1_power` | expected signal power profile on the strain's frequency grid; any overall normalization (only the shape is used) |
 | $S_{n,1}$, $S_{n,2}$ | `psd1`, `psd2` | PSDs on the same grid (equal in one detector, different for cross-detector terms) |
 | $\rho_1$, $\rho_2$ | `rho1`, `rho2` | MF SNRs |
 | $f_\mathrm{low}$ (, $f_\mathrm{high}$) | `f_lower`, `f_upper=None` | integration band (default upper = Nyquist) |
 | — | `chop=True` | `False`: no chop, use the whole segments; `tau1`, `tau2` are ignored (may be `None`) |
 
-Convention, as in the paper: stream 1 is the louder one ($\rho_1 \ge \rho_2$), and $\lvert\tilde h_1\rvert^2$ is its
+Convention, as in the paper: strain 1 is the louder one ($\rho_1 \ge \rho_2$), and $\lvert\tilde h_1\rvert^2$ is its
 profile. The core raises an error otherwise. Ordering two events is done by the caller (`order_by_snr` helper, also
 used by the multi-detector layer).
 
 ## Core steps
-1. **Chop.** Keep $t - t_{\mathrm{coa},i} \in [-\tau_-^i, \tau_+^i]$ of each stream and set the rest to zero; the
+1. **Chop.** Keep $t - t_{\mathrm{coa},i} \in [-\tau_-^i, \tau_+^i]$ of each strain and set the rest to zero; the
    slice stays at its place in a full-length segment.
    - If a window runs past the segment edge, it is clipped to the edge and a warning is given.
      (The study used the whole segment instead; this only matters for events near an edge.)
-   - With `chop=False` this step is skipped: each stream keeps its whole segment, and its window is the segment itself,
+   - With `chop=False` this step is skipped: each strain keeps its whole segment, and its window is the segment itself,
      i.e. $\tau_-^i = t_{\mathrm{coa},i} - t^\mathrm{start}_i$ and $\tau_+^i = t^\mathrm{end}_i - t_{\mathrm{coa},i}$.
 2. **Align.** Shift $s_1$ (cyclic, sub-sample, in the frequency domain) so that its merger lands on the merger of
    $s_2$:
@@ -49,7 +49,7 @@ used by the multi-detector layer).
    \mu_\mathrm{eff} = \frac{\rho_2^2}{4\int |\tilde h_1|^2/S_{n,2}\,df}.
    $$
 
-   $\mu_\mathrm{eff}$ is the lens's $|\mu_\mathrm{rel}|$ times the two streams' antenna-power ratio (see
+   $\mu_\mathrm{eff}$ is the lens's $|\mu_\mathrm{rel}|$ times the two strains' antenna-power ratio (see
    `CLAUDE.md`). For $S_{n,1} = S_{n,2}$ it is $(\rho_2/\rho_1)^2$.
 5. **Kernel** (Eq. 12, 15–17), over the bins $k$ in $[f_\mathrm{low}, f_\mathrm{high}]$:
 

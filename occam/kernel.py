@@ -1,9 +1,9 @@
-"""OCCAM kernel: the raw cross-correlation C and its normalization C_bar for one pair of streams.
+"""OCCAM kernel: the raw cross-correlation C and its normalization C_bar for one pair of strains.
 
 The kernel works on the template's power profile ``P = |h_1(f)|^2`` instead of the template itself, since it
 never uses the template's phase.
 
-With ``P`` already scaled to rho_1, ``q = conj(s1) * s2`` and ``V = 4 xi`` (paper Eq. 12)::
+With ``P`` already scaled to rho_1, ``q = conj(stilde1) * stilde2`` and ``V = 4 xi`` (paper Eq. 12)::
 
     V     = 2 P (mu_eff S1 + S2) + T S1 S2
     C     = sqrt(mu_eff) |sum_k P_k q_k / V_k| 8 df
@@ -51,22 +51,22 @@ def _as_array(x: ArrayLike) -> np.ndarray:
     return x.numpy() if hasattr(x, "numpy") else np.asarray(x)
 
 
-def cross_correlate(s1: ArrayLike, s2: ArrayLike, h1_power: ArrayLike, psd1: ArrayLike, psd2: ArrayLike,
+def cross_correlate(stilde1: ArrayLike, stilde2: ArrayLike, h1_power: ArrayLike, psd1: ArrayLike, psd2: ArrayLike,
                     mu_eff: float, T: float, delta_f: float, kmin: int, kmax: int) -> tuple[float, float]:
-    """Raw cross-correlation ``C`` and its normalization ``C_bar`` of two frequency-domain streams.
+    """Raw cross-correlation ``C`` and its normalization ``C_bar`` of two frequency-domain strains.
 
     Parameters
     ----------
-    s1, s2 : array-like or FrequencySeries, complex
-        Frequency-domain streams, already chopped and aligned. ``s1`` is the template side.
+    stilde1, stilde2 : array-like or FrequencySeries, complex
+        Frequency-domain strains, already chopped and aligned. ``stilde1`` is the template side.
     h1_power : array-like or FrequencySeries, real
         Power profile ``|h_1(f)|^2`` of the template, already scaled to rho_1.
     psd1, psd2 : array-like or FrequencySeries, real
-        PSDs of the two streams.
+        PSDs of the two strains.
     mu_eff : float
-        Effective relative magnification of stream 2 with respect to stream 1 (> 0).
+        Effective relative magnification of strain 2 with respect to strain 1 (> 0).
     T : float
-        Overlap duration of the two chopped streams, in seconds (> 0).
+        Overlap duration of the two chopped strains, in seconds (> 0).
     delta_f : float
         Frequency resolution in Hz.
     kmin, kmax : int
@@ -93,8 +93,8 @@ def cross_correlate(s1: ArrayLike, s2: ArrayLike, h1_power: ArrayLike, psd1: Arr
     if not delta_f > 0:
         raise ValueError(f"delta_f must be positive, got {delta_f}")
 
-    names = ("s1", "s2", "h1_power", "psd1", "psd2")
-    inputs = (s1, s2, h1_power, psd1, psd2)
+    names = ("stilde1", "stilde2", "h1_power", "psd1", "psd2")
+    inputs = (stilde1, stilde2, h1_power, psd1, psd2)
     for name, x in zip(names, inputs):
         if isinstance(x, TimeSeries):
             raise TypeError(f"{name} is a TimeSeries; the kernel works in the frequency domain, "
@@ -103,13 +103,13 @@ def cross_correlate(s1: ArrayLike, s2: ArrayLike, h1_power: ArrayLike, psd1: Arr
     n = len(arrays[0])
     for name, a in zip(names, arrays):
         if len(a) != n:
-            raise ValueError(f"{name} has {len(a)} bins, s1 has {n}")
+            raise ValueError(f"{name} has {len(a)} bins, stilde1 has {n}")
     if not 0 <= kmin < kmax <= n:
         raise ValueError(f"need 0 <= kmin < kmax <= {n}, got kmin={kmin}, kmax={kmax}")
 
-    s1, s2, power, psd1, psd2 = (a[kmin:kmax] for a in arrays)
+    stilde1, stilde2, power, psd1, psd2 = (a[kmin:kmax] for a in arrays)
     v = variance_term(power, psd1, psd2, mu_eff, T)
-    q = np.conj(s1) * s2
+    q = np.conj(stilde1) * stilde2
     norm = 8.0 * delta_f
 
     c = np.sqrt(mu_eff) * np.abs(np.sum(power * q / v, dtype=np.complex128)) * norm

@@ -1,19 +1,14 @@
 """OCCAM core: rho_CC of two strains in one detector pair (paper Eq. 16).
 
-Steps of ``occam_term`` (stream 1 is the louder one, rho_1 >= rho_2). Step 1 depends on one stream only
-(``chop_spectrum``), so a stream's spectrum can serve every term it takes part in; steps 2-5 combine two streams
-(``term_from_spectra``).
+Steps of ``occam_term`` (strain 1 is the louder one, rho_1 >= rho_2):
 
-1. Chop and transform: keep ``t - t_coa in [-tau_minus, tau_plus]`` of each stream (clipped to its segment, with a
-   warning) and zero the rest; the slice stays at its place in a full-length segment. Then the FFT of the chopped
-   stream. ``chop=False`` keeps the whole segment.
-2. Align: shift stream 1 cyclically by ``Delta = (t_coa2 - start2) - (t_coa1 - start1)`` so that both mergers sit at
-   the same sample position. The shift is applied in step 5, as the phase factor ``exp(-2 pi i f Delta)`` on stream 1's
-   spectrum: sub-sample, and no extra FFT.
+1. Chop and transform: keep ``t - t_coa in [-tau_minus, tau_plus]`` of each strain and zero the rest; the slice stays
+   at its place in a full-length segment. ``chop=False`` avoids this step. Then the FFT of the chopped strain.
+2. Align: shift strain 1 cyclically to align the merger time with strain 2 --- Applied in step 5 to avoid repeated FFTs.
 3. Overlap duration ``T`` of the two windows after the shift.
-4. Scale the template power to rho_1 with S_n1, and estimate ``mu_eff = rho_2^2 / sigma^2[P_1; S_n2]``, the effective
-   relative magnification (the lens magnification times the two streams' antenna-power ratio).
-5. Kernel: ``C`` and ``C_bar`` from the two spectra (stream 1 shifted by ``Delta``; ``occam.kernel.cross_correlate``),
+4. Scale the given template power to match with strain 1's SNR and compute the effective relative magnification
+   (the lens magnification times the two strains' antenna-power ratio).
+5. Kernel: ``C`` and ``C_bar`` from the two strains (strain 1 shift applied after FFT) using ``occam.kernel.cross_correlate``,
    and ``rho_hat = C / C_bar``.
 """
 import warnings
@@ -24,12 +19,11 @@ from pycbc.types import FrequencySeries, TimeSeries
 
 from .kernel import band_indices, cross_correlate
 
-__all__ = ["Tau", "TermResult", "StreamSpectrum", "order_by_snr", "segment_edges", "chop_window", "chop_strain",
-           "half_widths", "overlap_duration", "optimal_snr_sq", "chop_spectrum",
-           "term_from_spectra", "occam_term"]
+__all__ = ["Tau", "TermResult", "FDStrain", "order_by_snr", "segment_edges", "chop_window", "chop_strain",
+           "half_widths", "overlap_duration", "optimal_snr_sq", "chop_strain_fd", "occam_term"]
 
 Tau = tuple[float, float]     # (tau_minus, tau_plus): time kept before and after the merger, s
-_S = TypeVar("_S")            # whatever order_by_snr is given for one stream
+_S = TypeVar("_S")            # whatever order_by_snr is given for one strain
 
 
 class TermResult(NamedTuple):
@@ -37,28 +31,28 @@ class TermResult(NamedTuple):
     C: float          # raw phase-maximized cross-correlation
     C_bar: float      # its expectation for a lensed pair, rho_bar_CC^2
     rho_hat: float    # C / C_bar
-    mu_eff: float     # effective relative magnification of stream 2 w.r.t. stream 1
-    T: float          # overlap duration of the two chopped streams, s
+    mu_eff: float     # effective relative magnification of strain 2 w.r.t. strain 1
+    T: float          # overlap duration of the two chopped strains, s
 
 
-class StreamSpectrum(NamedTuple):
-    """One stream, chopped and in the frequency domain (``chop_spectrum``): what a term needs from it.
+class FDStrain(NamedTuple):
+    """One strain, chopped and in the frequency domain (``chop_strain_fd``): what a term needs from it.
 
-    It depends only on the stream (its strain, merger time and chop window), not on the stream it is correlated with,
-    so one ``StreamSpectrum`` serves every term the stream takes part in.
+    It depends only on its own strain, merger time and chop window, not on the strain it is correlated with,
+    so one ``FDStrain`` serves every term the strain takes part in.
     """
-    spectrum: FrequencySeries   # FFT of the chopped strain (of the whole strain with chop=False)
+    stilde: FrequencySeries     # FFT of the chopped strain (of the whole strain with chop=False)
     widths: Tau                 # half-widths (tau_minus, tau_plus) around the merger after clipping, s
-    merger: float               # t_coa - start: where the merger sits in the segment, s
+    merger_offset: float        # t_coa - start: where the merger sits in the segment, s
     delta_t: float              # sample spacing of the strain, s
-    n: int                      # number of samples of the strain
+    n_samples: int              # number of samples of the strain
     chopped: bool               # False with chop=False
 
 
 def order_by_snr(a: _S, b: _S, rho_a: float, rho_b: float) -> tuple[_S, _S, bool]:
-    """Order two streams so that the louder comes first: ``(louder, quieter, swapped)``.
+    """Order two strains so that the louder comes first: ``(louder, quieter, swapped)``.
 
-    ``a`` and ``b`` can be anything (e.g. tuples of a stream's inputs). A tie keeps ``a`` first.
+    ``a`` and ``b`` can be anything (e.g. tuples of a strain's inputs). A tie keeps ``a`` first.
     """
     if rho_b > rho_a:
         return b, a, True
@@ -95,7 +89,7 @@ def chop_strain(strain: TimeSeries, w_minus: float, w_plus: float) -> TimeSeries
 
 def half_widths(strain: TimeSeries, t_coa: float, tau_minus: float | None = None,
                 tau_plus: float | None = None) -> Tau:
-    """Window half-widths ``(tau_minus, tau_plus)`` around ``t_coa`` after clipping to the segment, in s.
+    """Window half_widths ``(tau_minus, tau_plus)`` around ``t_coa`` after clipping to the segment, in s.
 
     ``None`` means the whole segment on that side. Computed from ``t_coa - start`` (exact in floating point), not
     from GPS window edges, which carry rounding errors of ~1e-7 s.
@@ -122,9 +116,9 @@ def optimal_snr_sq(power: np.ndarray, psd: np.ndarray, delta_f: float, kmin: int
     return 4.0 * delta_f * float(np.sum(power[kmin:kmax] / psd[kmin:kmax]))
 
 
-def _check_stream(strain: TimeSeries, t_coa: float, names: tuple[str, str, str]) -> None:
-    """Check one stream: a TimeSeries with an even number of samples, and its merger time inside it. ``names`` are
-    the stream's, merger time's and chop window's names in the error messages."""
+def _check_strain(strain: TimeSeries, t_coa: float, names: tuple[str, str, str]) -> None:
+    """Check one strain: a TimeSeries with an even number of samples, and its merger time inside it. ``names`` are
+    the strain's, merger time's and chop window's names in the error messages."""
     if not isinstance(strain, TimeSeries):
         raise TypeError(f"{names[0]} must be a pycbc TimeSeries, got {type(strain).__name__}")
     if len(strain) % 2:
@@ -134,17 +128,17 @@ def _check_stream(strain: TimeSeries, t_coa: float, names: tuple[str, str, str])
         raise ValueError(f"{names[1]}={t_coa} is outside its segment [{start}, {end}]")
 
 
-def _check_term(sp1: StreamSpectrum, sp2: StreamSpectrum, h1_power: FrequencySeries, psd1: FrequencySeries,
+def _check_term(sfd1: FDStrain, sfd2: FDStrain, h1_power: FrequencySeries, psd1: FrequencySeries,
                 psd2: FrequencySeries, rho1: float, rho2: float, f_lower: float,
                 f_upper: float | None) -> tuple[float, int, int]:
-    """Check what a term combines: the two streams' grids, the template power and PSD grids, the SNR order, the band
+    """Check what a term combines: the two strains' grids, the template power and PSD grids, the SNR order, the band
     and the PSDs in it; raise on the first problem. Returns ``delta_f`` and the band ``[kmin, kmax)``."""
-    if sp1.delta_t != sp2.delta_t:
-        raise ValueError(f"s1 and s2 have different delta_t: {sp1.delta_t} and {sp2.delta_t}")
-    if sp2.n != sp1.n:
-        raise ValueError(f"s1 and s2 have different lengths: {sp1.n} and {sp2.n}")
+    if sfd1.delta_t != sfd2.delta_t:
+        raise ValueError(f"s1 and s2 have different delta_t: {sfd1.delta_t} and {sfd2.delta_t}")
+    if sfd2.n_samples != sfd1.n_samples:
+        raise ValueError(f"s1 and s2 have different lengths: {sfd1.n_samples} and {sfd2.n_samples}")
 
-    n_freq, delta_f = sp1.n // 2 + 1, 1.0 / (sp1.n * sp1.delta_t)
+    n_freq, delta_f = sfd1.n_samples // 2 + 1, 1.0 / (sfd1.n_samples * sfd1.delta_t)
     for name, x in (("h1_power", h1_power), ("psd1", psd1), ("psd2", psd2)):
         if not isinstance(x, FrequencySeries):
             raise TypeError(f"{name} must be a pycbc FrequencySeries, got {type(x).__name__}")
@@ -155,7 +149,7 @@ def _check_term(sp1: StreamSpectrum, sp2: StreamSpectrum, h1_power: FrequencySer
     if not rho2 > 0:
         raise ValueError(f"rho2 must be positive, got {rho2}")
     if rho1 < rho2:
-        raise ValueError(f"stream 1 must be the louder one (rho1={rho1} < rho2={rho2}); order the streams with "
+        raise ValueError(f"strain 1 must be the louder one (rho1={rho1} < rho2={rho2}); order the strains with "
                          "order_by_snr")
     if not f_lower > 0:
         raise ValueError(f"f_lower must be positive, got {f_lower}")
@@ -178,10 +172,10 @@ def _check_tau(name: str, tau: Tau | None) -> Tau:
     return float(tau_minus), float(tau_plus)
 
 
-def _chop_spectrum(strain: TimeSeries, t_coa: float, tau: Tau | None, chop: bool,
-                   names: tuple[str, str, str]) -> StreamSpectrum:
-    """``chop_spectrum``, with the names that its error messages use for the stream, merger time and window."""
-    _check_stream(strain, t_coa, names)
+def _chop_strain_fd(strain: TimeSeries, t_coa: float, tau: Tau | None, chop: bool,
+                    names: tuple[str, str, str]) -> FDStrain:
+    """``chop_strain_fd``, with the names that its error messages use for the strain, merger time and window."""
+    _check_strain(strain, t_coa, names)
     t_coa = float(t_coa)
     if chop:
         tau = _check_tau(names[2], tau)
@@ -189,12 +183,12 @@ def _chop_spectrum(strain: TimeSeries, t_coa: float, tau: Tau | None, chop: bool
         widths = half_widths(strain, t_coa, *tau)
     else:
         chunk, widths = strain, half_widths(strain, t_coa)
-    return StreamSpectrum(spectrum=chunk.to_frequencyseries(), widths=widths, merger=t_coa - float(strain.start_time),
-                          delta_t=strain.delta_t, n=len(strain), chopped=chop)
+    return FDStrain(stilde=chunk.to_frequencyseries(), widths=widths, merger_offset=t_coa - float(strain.start_time),
+                    delta_t=strain.delta_t, n_samples=len(strain), chopped=chop)
 
 
-def chop_spectrum(strain: TimeSeries, t_coa: float, tau: Tau | None = None, *, chop: bool = True) -> StreamSpectrum:
-    """One stream chopped around its merger and transformed to the frequency domain: step 1 of ``occam_term``.
+def chop_strain_fd(strain: TimeSeries, t_coa: float, tau: Tau | None = None, *, chop: bool = True) -> FDStrain:
+    """One strain chopped around its merger and transformed to the frequency domain: step 1 of ``occam_term``.
 
     Parameters
     ----------
@@ -209,21 +203,21 @@ def chop_spectrum(strain: TimeSeries, t_coa: float, tau: Tau | None = None, *, c
 
     Returns
     -------
-    StreamSpectrum
-        For ``term_from_spectra``, in every term the stream takes part in.
+    FDStrain
+        For ``_occam_term``, in every term the strain takes part in.
     """
-    return _chop_spectrum(strain, t_coa, tau, chop, ("strain", "t_coa", "tau"))
+    return _chop_strain_fd(strain, t_coa, tau, chop, ("strain", "t_coa", "tau"))
 
 
-def term_from_spectra(sp1: StreamSpectrum, sp2: StreamSpectrum, h1_power: FrequencySeries, psd1: FrequencySeries,
-                      psd2: FrequencySeries, rho1: float, rho2: float, *, f_lower: float,
-                      f_upper: float | None = None) -> TermResult:
-    """One OCCAM term from two streams' spectra (``chop_spectrum``): steps 2-5 of ``occam_term``.
+def _occam_term(sfd1: FDStrain, sfd2: FDStrain, h1_power: FrequencySeries, psd1: FrequencySeries,
+                psd2: FrequencySeries, rho1: float, rho2: float, *, f_lower: float,
+                f_upper: float | None = None) -> TermResult:
+    """One OCCAM term from two ``FDStrain``s (``chop_strain_fd``): steps 2-5 of ``occam_term``.
 
     Parameters
     ----------
-    sp1, sp2 : StreamSpectrum
-        The two streams, on the same grid; stream 1 is the louder one.
+    sfd1, sfd2 : FDStrain
+        The two strains, on the same grid; strain 1 is the louder one.
     h1_power, psd1, psd2, rho1, rho2, f_lower, f_upper
         As for ``occam_term``.
 
@@ -231,16 +225,17 @@ def term_from_spectra(sp1: StreamSpectrum, sp2: StreamSpectrum, h1_power: Freque
     -------
     TermResult
     """
-    delta_f, kmin, kmax = _check_term(sp1, sp2, h1_power, psd1, psd2, rho1, rho2, f_lower, f_upper)
+    delta_f, kmin, kmax = _check_term(sfd1, sfd2, h1_power, psd1, psd2, rho1, rho2, f_lower, f_upper)
 
     # 2. alignment shift (applied in step 5); 3. overlap
-    delta = sp2.merger - sp1.merger
-    T = overlap_duration(sp1.widths, sp2.widths)
+    delta = sfd2.merger_offset - sfd1.merger_offset
+    T = overlap_duration(sfd1.widths, sfd2.widths)
     if T <= 0:
-        raise ValueError(f"the two chopped streams do not overlap after alignment (T={T} s)")
-    if sp1.chopped:
-        # both mergers sit at sp2.merger after the shift
-        if sp2.merger - sp1.widths[0] < 0 or sp2.merger + sp1.widths[1] > sp1.n * sp1.delta_t:
+        raise ValueError(f"the two chopped strains do not overlap after alignment (T={T} s)")
+    if sfd1.chopped:
+        # both mergers sit at sfd2.merger_offset after the shift
+        if (sfd2.merger_offset - sfd1.widths[0] < 0
+                or sfd2.merger_offset + sfd1.widths[1] > sfd1.n_samples * sfd1.delta_t):
             warnings.warn("after alignment the window of s1 wraps around its segment; the wrapped part stays in "
                           "the correlation but outside T", stacklevel=3)
 
@@ -249,9 +244,9 @@ def term_from_spectra(sp1: StreamSpectrum, sp2: StreamSpectrum, h1_power: Freque
     power1 = power * (rho1 ** 2 / optimal_snr_sq(power, psd1.numpy(), delta_f, kmin, kmax))
     mu_eff = rho2 ** 2 / optimal_snr_sq(power1, psd2.numpy(), delta_f, kmin, kmax)
 
-    # 5. kernel; stream 1 is shifted by delta as a phase factor on its spectrum (a new series: sp1 stays as it is)
-    fs1 = sp1.spectrum.cyclic_time_shift(delta) if delta != 0 else sp1.spectrum
-    c, c_bar = cross_correlate(fs1, sp2.spectrum, power1, psd1, psd2, mu_eff, T, delta_f, kmin, kmax)
+    # 5. kernel; strain 1 is shifted by delta as a phase factor on its stilde (a new series: sfd1 stays as it is)
+    stilde1_shifted = sfd1.stilde.cyclic_time_shift(delta) if delta != 0 else sfd1.stilde
+    c, c_bar = cross_correlate(stilde1_shifted, sfd2.stilde, power1, psd1, psd2, mu_eff, T, delta_f, kmin, kmax)
     return TermResult(C=c, C_bar=c_bar, rho_hat=c / c_bar, mu_eff=mu_eff, T=T)
 
 
@@ -263,15 +258,15 @@ def occam_term(s1: TimeSeries, s2: TimeSeries, t_coa1: float, t_coa2: float, tau
     Parameters
     ----------
     s1, s2 : TimeSeries
-        Strains with the same ``delta_t`` and length; start times may differ. Stream 1 is the louder one.
+        Strains with the same ``delta_t`` and length; start times may differ. Strain 1 is the louder one.
     t_coa1, t_coa2 : float
         Merger times (GPS) in each strain.
     tau1, tau2 : (float, float) or None
-        Chop windows ``(tau_minus, tau_plus)`` of each stream, in s; ignored (may be None) with ``chop=False``.
+        Chop windows ``(tau_minus, tau_plus)`` of each strain, in s; ignored (may be None) with ``chop=False``.
     h1_power : FrequencySeries
-        Expected signal power profile ``|h_1(f)|^2`` of stream 1 on the strains' frequency grid; any normalization.
+        Expected signal power profile ``|h_1(f)|^2`` of strain 1 on the strains' frequency grid; any normalization.
     psd1, psd2 : FrequencySeries
-        PSDs of the two streams on the same grid.
+        PSDs of the two strains on the same grid.
     rho1, rho2 : float
         Matched-filter SNRs, ``rho1 >= rho2 > 0``.
     f_lower, f_upper : float
@@ -283,6 +278,6 @@ def occam_term(s1: TimeSeries, s2: TimeSeries, t_coa1: float, t_coa2: float, tau
     -------
     TermResult
     """
-    sp1 = _chop_spectrum(s1, t_coa1, tau1, chop, ("s1", "t_coa1", "tau1"))
-    sp2 = _chop_spectrum(s2, t_coa2, tau2, chop, ("s2", "t_coa2", "tau2"))
-    return term_from_spectra(sp1, sp2, h1_power, psd1, psd2, rho1, rho2, f_lower=f_lower, f_upper=f_upper)
+    sfd1 = _chop_strain_fd(s1, t_coa1, tau1, chop, ("s1", "t_coa1", "tau1"))
+    sfd2 = _chop_strain_fd(s2, t_coa2, tau2, chop, ("s2", "t_coa2", "tau2"))
+    return _occam_term(sfd1, sfd2, h1_power, psd1, psd2, rho1, rho2, f_lower=f_lower, f_upper=f_upper)

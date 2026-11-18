@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from occam import multidet
-from occam.core import _chop_spectrum, occam_term, order_by_snr
-from occam.multidet import Event, MultiDetResult, Stream, detector_pairs, rho_multidet
+from occam.core import _chop_strain_fd, occam_term, order_by_snr
+from occam.multidet import Event, MultiDetResult, DetectorStrain, detector_pairs, rho_multidet
 from occam.preprocess import preprocess
 from synthetic import DELTA_T, F_LOWER, design_psd, noise, signal, virgo_psd
 
@@ -22,15 +22,15 @@ B = dict(start=1_000_259_200.0, t_coa=1_000_259_219.71, snrs={"H1": 9.0, "L1": 1
 
 def make_event(spec, masses=MASSES, ifos=IFOS, seed=None, snrs=None):
     snrs = snrs or spec["snrs"]
-    streams = {}
+    strains = {}
     for k, ifo in enumerate(ifos):
         t = spec["t_coa"] + OFFSET[ifo]
         s = signal(*masses, start=spec["start"], t_coa=t, duration=DURATION, psd=PSD[ifo], snr=snrs[ifo],
                    coa_phase=spec["phases"][ifo])
         if seed is not None:
             s = s + noise(start=spec["start"], duration=DURATION, psd=PSD[ifo], seed=seed + k)
-        streams[ifo] = Stream(strain=s, t_coa=t, psd=PSD[ifo], snr=snrs[ifo])
-    return Event.from_template(streams, *masses, f_lower=F_LOWER)
+        strains[ifo] = DetectorStrain(strain=s, t_coa=t, psd=PSD[ifo], snr=snrs[ifo])
+    return Event.from_template(strains, *masses, f_lower=F_LOWER)
 
 
 def assert_same_term(a, b):
@@ -53,23 +53,23 @@ def noisy():
 # --------------------------------------------------------------------------------------------- reduces to one term
 def test_one_detector_equals_the_core(noisy):
     ea, eb = noisy
-    a = Event(streams={"H1": ea.streams["H1"]}, h_power=ea.h_power, tau_minus=ea.tau_minus, tau_plus=ea.tau_plus)
-    b = Event(streams={"H1": eb.streams["H1"]}, h_power=eb.h_power, tau_minus=eb.tau_minus, tau_plus=eb.tau_plus)
+    a = Event(strains={"H1": ea.strains["H1"]}, h_power=ea.h_power, tau_minus=ea.tau_minus, tau_plus=ea.tau_plus)
+    b = Event(strains={"H1": eb.strains["H1"]}, h_power=eb.h_power, tau_minus=eb.tau_minus, tau_plus=eb.tau_plus)
     r = rho_multidet(a, b, f_lower=F_LOWER)
-    sa, sb = a.streams["H1"], b.streams["H1"]                         # A is louder in H1
-    core = occam_term(sa.strain, sb.strain, sa.t_coa, sb.t_coa, a.tau, b.tau, a.h_power, sa.psd, sb.psd,
-                      sa.snr, sb.snr, f_lower=F_LOWER)
+    ds_a, ds_b = a.strains["H1"], b.strains["H1"]                         # A is louder in H1
+    core = occam_term(ds_a.strain, ds_b.strain, ds_a.t_coa, ds_b.t_coa, a.tau, b.tau, a.h_power, ds_a.psd, ds_b.psd,
+                      ds_a.snr, ds_b.snr, f_lower=F_LOWER)
     assert len(r.terms) == 1 and not r.terms[0].swapped
     assert_same_term(r.terms[0].result, core)
     assert r.rho_multidet == r.terms[0].result.rho_hat
 
 
 def test_repeated_detector_equals_one_term(noisy):
-    """The same stream under three names: 9 equal terms, so sum C / sum C_bar is the single term's rho_hat."""
+    """The same strain under three names: 9 equal terms, so sum C / sum C_bar is the single term's rho_hat."""
     ea, eb = noisy
-    a = Event(streams={k: ea.streams["H1"] for k in ("X1", "X2", "X3")}, h_power=ea.h_power,
+    a = Event(strains={k: ea.strains["H1"] for k in ("X1", "X2", "X3")}, h_power=ea.h_power,
               tau_minus=ea.tau_minus, tau_plus=ea.tau_plus)
-    b = Event(streams={k: eb.streams["H1"] for k in ("X1", "X2", "X3")}, h_power=eb.h_power,
+    b = Event(strains={k: eb.strains["H1"] for k in ("X1", "X2", "X3")}, h_power=eb.h_power,
               tau_minus=eb.tau_minus, tau_plus=eb.tau_plus)
     one = rho_multidet(a, b, pairs=["X1:X1"], f_lower=F_LOWER).rho_multidet
     r = rho_multidet(a, b, f_lower=F_LOWER)
@@ -151,49 +151,49 @@ def test_event_from_template():
     t = preprocess(*MASSES, f_lower=F_LOWER, delta_t=DELTA_T, duration=DURATION)
     assert (e.tau_minus, e.tau_plus) == (t.tau_minus, t.tau_plus) == e.tau
     assert np.array_equal(e.h_power.numpy(), t.h_power.numpy())
-    with pytest.raises(ValueError, match="at least one stream"):
+    with pytest.raises(ValueError, match="at least one strain"):
         Event.from_template({}, *MASSES, f_lower=F_LOWER)
 
 
 def test_chop_needs_tau(noisy):
     ea, eb = noisy
-    a = Event(streams=ea.streams, h_power=ea.h_power)                 # no tau
+    a = Event(strains=ea.strains, h_power=ea.h_power)                 # no tau
     with pytest.raises(ValueError, match="event_a has no tau"):
         rho_multidet(a, eb, f_lower=F_LOWER)
     assert rho_multidet(a, eb, f_lower=F_LOWER, chop=False).rho_multidet > 0
 
 
-# --------------------------------------------------------------------------------------------- one FFT per stream
+# --------------------------------------------------------------------------------------------- one FFT per strain
 @pytest.mark.parametrize("chop", [True, False])
 def test_every_term_equals_occam_term(noisy, chop):
     ea, eb = noisy
     r = rho_multidet(ea, eb, f_lower=F_LOWER, chop=chop)
     for t in r.terms:
-        sa, sb = ea.streams[t.ifo_a], eb.streams[t.ifo_b]
-        (e1, s1), (e2, s2), swapped = order_by_snr((ea, sa), (eb, sb), sa.snr, sb.snr)
+        ds_a, ds_b = ea.strains[t.ifo_a], eb.strains[t.ifo_b]
+        (e1, ds1), (e2, ds2), swapped = order_by_snr((ea, ds_a), (eb, ds_b), ds_a.snr, ds_b.snr)
         assert swapped == t.swapped
-        assert_same_term(t.result, occam_term(s1.strain, s2.strain, s1.t_coa, s2.t_coa, e1.tau, e2.tau, e1.h_power,
-                                              s1.psd, s2.psd, s1.snr, s2.snr, f_lower=F_LOWER, chop=chop))
+        assert_same_term(t.result, occam_term(ds1.strain, ds2.strain, ds1.t_coa, ds2.t_coa, e1.tau, e2.tau, e1.h_power,
+                                              ds1.psd, ds2.psd, ds1.snr, ds2.snr, f_lower=F_LOWER, chop=chop))
 
 
-@pytest.mark.parametrize("pairs, n_streams", [("all", 6), ("same", 6), (["H1:L1", "L1:L1"], 3)])
-def test_each_stream_is_transformed_once(noisy, monkeypatch, pairs, n_streams):
-    streams = []
+@pytest.mark.parametrize("pairs, n_strains", [("all", 6), ("same", 6), (["H1:L1", "L1:L1"], 3)])
+def test_each_strain_is_transformed_once(noisy, monkeypatch, pairs, n_strains):
+    strains = []
 
     def counting(strain, t_coa, tau, chop, names):
-        streams.append(names[0])
-        return _chop_spectrum(strain, t_coa, tau, chop, names)
+        strains.append(names[0])
+        return _chop_strain_fd(strain, t_coa, tau, chop, names)
 
-    monkeypatch.setattr(multidet, "_chop_spectrum", counting)
+    monkeypatch.setattr(multidet, "_chop_strain_fd", counting)
     rho_multidet(*noisy, pairs=pairs, f_lower=F_LOWER)
-    assert len(streams) == n_streams == len(set(streams))
+    assert len(strains) == n_strains == len(set(strains))
 
 
-def test_clipped_stream_warns_once_with_its_event_and_detector(noisy):
+def test_clipped_strain_warns_once_with_its_event_and_detector(noisy):
     ea, eb = noisy
-    a = Event(streams=ea.streams, h_power=ea.h_power, tau_minus=30.0, tau_plus=ea.tau_plus)   # longer than the data
+    a = Event(strains=ea.strains, h_power=ea.h_power, tau_minus=30.0, tau_plus=ea.tau_plus)   # longer than the data
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         rho_multidet(a, eb, f_lower=F_LOWER)
     clipped = sorted(str(w.message).split(" [")[0] for w in caught if "clipped" in str(w.message))
-    assert clipped == [f"the chop window of event_a in {ifo}" for ifo in sorted(IFOS)]           # once per stream
+    assert clipped == [f"the chop window of event_a in {ifo}" for ifo in sorted(IFOS)]           # once per strain

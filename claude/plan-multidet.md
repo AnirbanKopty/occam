@@ -38,10 +38,10 @@ Options:
 
 ## What this layer needs from the single-detector core
 1. **Return $C$ and $\bar C$ separately**, not only $\hat\rho_\mathrm{CC} = C/\bar C$, because Eq. 18 sums them.
-   Also return $\mu_\mathrm{eff}$, $T$ and whether the two streams were swapped, for the output.
+   Also return $\mu_\mathrm{eff}$, $T$ and whether the two strains were swapped, for the output.
 2. **Allow $S_{n,1}\neq S_{n,2}$.** A cross-detector term has two different PSDs. $\xi$ already takes both.
 3. **Swap and template, per term.**
-   - The louder stream, by $\rho$, is side 1.
+   - The louder strain, by $\rho$, is side 1.
    - Side 1's own event profile is scaled with side 1's PSD:
 
      $$
@@ -51,8 +51,8 @@ Options:
 
    - The swap can differ between terms: A may be louder in H1 while B is louder in L1. Both events' $|\tilde h_E|^2$ and
      $\tau_{\pm,E}$ are therefore passed down.
-   - If the core expects $s_1$ to already be the louder stream, this layer orders the streams before each call.
-4. **Same grid for every stream:** the same sample rate and length, so that $|\tilde h_E|^2$, $S_n$ and $\tilde s$
+   - If the core expects $s_1$ to already be the louder strain, this layer orders the strains before each call.
+4. **Same grid for every strain:** the same sample rate and length, so that $|\tilde h_E|^2$, $S_n$ and $\tilde s$
    share one frequency grid. The core checks this.
 
 ## Pipeline
@@ -67,15 +67,15 @@ are detector-frame and shared by all detectors. The detectors differ only throug
 
 ## Python API
 ```python
-Stream(strain, t_coa, psd, snr)                       # one detector's data for one event
-Event(streams={"H1": Stream(...), ...}, tau_minus, tau_plus, h_power)
+DetectorStrain(strain, t_coa, psd, snr)               # one detector's data for one event
+Event(strains={"H1": DetectorStrain(...), ...}, tau_minus, tau_plus, h_power)
 rho_multidet(event_a, event_b, pairs="all", o_sky=None) -> MultiDetResult
 MultiDetResult(rho_multidet, terms: list[TermResult], o_sky)
 ```
 The CLI uses the single-detector input format, with one entry per detector. It is decided once that format is fixed.
 
 ## Layout
-`occam/multidet.py`: `Stream`, `Event`, `rho_multidet`, `MultiDetResult`. It depends only on the core function.
+`occam/multidet.py`: `DetectorStrain`, `Event`, `rho_multidet`, `MultiDetResult`. It depends only on the core function.
 
 ## Tests
 - One detector per event: the result equals the single-detector $\hat\rho_\mathrm{CC}$ exactly.
