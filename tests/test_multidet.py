@@ -5,7 +5,7 @@ import pytest
 
 from occam import multidet
 from occam.core import _chop_strain_fd, occam_term, order_by_snr
-from occam.multidet import Event, MultiDetResult, DetectorStrain, detector_pairs, rho_multidet
+from occam.multidet import DetectorStrain, Event, OccamResult, correlate, detector_pairs
 from occam.preprocess import preprocess
 from synthetic import DELTA_T, F_LOWER, design_psd, noise, signal, virgo_psd
 
@@ -55,7 +55,7 @@ def test_one_detector_equals_the_core(noisy):
     ea, eb = noisy
     a = Event(strains={"H1": ea.strains["H1"]}, h_power=ea.h_power, tau_minus=ea.tau_minus, tau_plus=ea.tau_plus)
     b = Event(strains={"H1": eb.strains["H1"]}, h_power=eb.h_power, tau_minus=eb.tau_minus, tau_plus=eb.tau_plus)
-    r = rho_multidet(a, b, f_lower=F_LOWER)
+    r = correlate(a, b, f_lower=F_LOWER)
     ds_a, ds_b = a.strains["H1"], b.strains["H1"]                         # A is louder in H1
     core = occam_term(ds_a.strain, ds_b.strain, ds_a.t_coa, ds_b.t_coa, a.tau, b.tau, a.h_power, ds_a.psd, ds_b.psd,
                       ds_a.snr, ds_b.snr, f_lower=F_LOWER)
@@ -71,8 +71,8 @@ def test_repeated_detector_equals_one_term(noisy):
               tau_minus=ea.tau_minus, tau_plus=ea.tau_plus)
     b = Event(strains={k: eb.strains["H1"] for k in ("X1", "X2", "X3")}, h_power=eb.h_power,
               tau_minus=eb.tau_minus, tau_plus=eb.tau_plus)
-    one = rho_multidet(a, b, pairs=["X1:X1"], f_lower=F_LOWER).rho_multidet
-    r = rho_multidet(a, b, f_lower=F_LOWER)
+    one = correlate(a, b, pairs=["X1:X1"], f_lower=F_LOWER).rho_multidet
+    r = correlate(a, b, f_lower=F_LOWER)
     assert len(r.terms) == 9
     assert r.rho_multidet == pytest.approx(one, rel=1e-12)
 
@@ -80,40 +80,43 @@ def test_repeated_detector_equals_one_term(noisy):
 # --------------------------------------------------------------------------------------------- properties
 def test_symmetric_in_the_two_events(noisy):
     ea, eb = noisy
-    ab, ba = rho_multidet(ea, eb, f_lower=F_LOWER), rho_multidet(eb, ea, f_lower=F_LOWER)
+    ab, ba = correlate(ea, eb, f_lower=F_LOWER), correlate(eb, ea, f_lower=F_LOWER)
     assert ab.rho_multidet == pytest.approx(ba.rho_multidet, rel=1e-12)
     for t in ab.terms:
-        u = ba.term(t.ifo_b, t.ifo_a)
+        u = ba.term(f"{t.ifo_b}:{t.ifo_a}")
         assert u.swapped != t.swapped
         assert u.result.rho_hat == pytest.approx(t.result.rho_hat, rel=1e-12)
 
 
 def test_the_louder_event_can_change_between_terms(zero_noise):
-    r = rho_multidet(*zero_noise, f_lower=F_LOWER)
+    r = correlate(*zero_noise, f_lower=F_LOWER)
     assert any(t.swapped for t in r.terms) and not all(t.swapped for t in r.terms)
-    assert r.term("H1", "H1").swapped is False                       # A louder in H1 (14 vs 9)
-    assert r.term("L1", "L1").swapped is True                        # B louder in L1 (12 vs 11)
+    assert r.term("H1:H1").swapped is False                          # A louder in H1 (14 vs 9)
+    assert r.term("L1:L1").swapped is True                           # B louder in L1 (12 vs 11)
 
 
 def test_sums_and_lookup(noisy):
-    r = rho_multidet(*noisy, f_lower=F_LOWER)
+    r = correlate(*noisy, f_lower=F_LOWER)
     assert r.C_sum == pytest.approx(sum(t.result.C for t in r.terms), rel=1e-15)
     assert r.C_bar_sum == pytest.approx(sum(t.result.C_bar for t in r.terms), rel=1e-15)
     assert r.rho_multidet == r.C_sum / r.C_bar_sum
+    assert r.term("H1:L1") is r.terms[1]
     with pytest.raises(KeyError):
-        r.term("H1", "K1")
+        r.term("H1:K1")
+    with pytest.raises(ValueError, match="IFO_A:IFO_B"):
+        r.term("H1")
 
 
 def test_sky_overlap(noisy):
-    r = rho_multidet(*noisy, o_sky=0.3, f_lower=F_LOWER)
+    r = correlate(*noisy, o_sky=0.3, f_lower=F_LOWER)
     assert r.rho_multidet_sky == pytest.approx(0.3 * r.rho_multidet, rel=1e-15)
-    assert isinstance(r, MultiDetResult) and rho_multidet(*noisy, f_lower=F_LOWER).rho_multidet_sky is None
+    assert isinstance(r, OccamResult) and correlate(*noisy, f_lower=F_LOWER).rho_multidet_sky is None
 
 
 # --------------------------------------------------------------------------------------------- detector pairs
 def test_different_detector_sets():
     a, b = make_event(A, ifos=("H1", "L1"), seed=100), make_event(B, seed=500)
-    r = rho_multidet(a, b, f_lower=F_LOWER)
+    r = correlate(a, b, f_lower=F_LOWER)
     assert [(t.ifo_a, t.ifo_b) for t in r.terms] == [(x, y) for x in ("H1", "L1") for y in IFOS]
 
 
@@ -130,10 +133,10 @@ def test_detector_pairs_options():
 
 # --------------------------------------------------------------------------------------------- lensed / unlensed
 def test_zero_noise_lensed_pair(zero_noise):
-    full = rho_multidet(*zero_noise, f_lower=F_LOWER, chop=False)
+    full = correlate(*zero_noise, f_lower=F_LOWER, chop=False)
     assert full.rho_multidet == pytest.approx(1.0, rel=1e-10)
     assert all(t.result.rho_hat == pytest.approx(1.0, rel=1e-10) for t in full.terms)
-    assert rho_multidet(*zero_noise, f_lower=F_LOWER).rho_multidet == pytest.approx(1.0, abs=0.01)
+    assert correlate(*zero_noise, f_lower=F_LOWER).rho_multidet == pytest.approx(1.0, abs=0.01)
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
@@ -141,8 +144,8 @@ def test_noisy_lensed_and_unlensed(seed):
     a = make_event(A, seed=100 + 10 * seed)
     lensed = make_event(B, seed=500 + 10 * seed)
     unlensed = make_event(B, masses=(12.0, 8.0), seed=500 + 10 * seed, snrs={"H1": 10.0, "L1": 8.0, "V1": 6.0})
-    assert 0.75 < rho_multidet(a, lensed, f_lower=F_LOWER).rho_multidet < 1.25
-    assert rho_multidet(a, unlensed, f_lower=F_LOWER).rho_multidet < 0.5
+    assert 0.75 < correlate(a, lensed, f_lower=F_LOWER).rho_multidet < 1.25
+    assert correlate(a, unlensed, f_lower=F_LOWER).rho_multidet < 0.5
 
 
 # --------------------------------------------------------------------------------------------- events
@@ -159,15 +162,15 @@ def test_chop_needs_tau(noisy):
     ea, eb = noisy
     a = Event(strains=ea.strains, h_power=ea.h_power)                 # no tau
     with pytest.raises(ValueError, match="event_a has no tau"):
-        rho_multidet(a, eb, f_lower=F_LOWER)
-    assert rho_multidet(a, eb, f_lower=F_LOWER, chop=False).rho_multidet > 0
+        correlate(a, eb, f_lower=F_LOWER)
+    assert correlate(a, eb, f_lower=F_LOWER, chop=False).rho_multidet > 0
 
 
 # --------------------------------------------------------------------------------------------- one FFT per strain
 @pytest.mark.parametrize("chop", [True, False])
 def test_every_term_equals_occam_term(noisy, chop):
     ea, eb = noisy
-    r = rho_multidet(ea, eb, f_lower=F_LOWER, chop=chop)
+    r = correlate(ea, eb, f_lower=F_LOWER, chop=chop)
     for t in r.terms:
         ds_a, ds_b = ea.strains[t.ifo_a], eb.strains[t.ifo_b]
         (e1, ds1), (e2, ds2), swapped = order_by_snr((ea, ds_a), (eb, ds_b), ds_a.snr, ds_b.snr)
@@ -185,7 +188,7 @@ def test_each_strain_is_transformed_once(noisy, monkeypatch, pairs, n_strains):
         return _chop_strain_fd(strain, t_coa, tau, chop, names)
 
     monkeypatch.setattr(multidet, "_chop_strain_fd", counting)
-    rho_multidet(*noisy, pairs=pairs, f_lower=F_LOWER)
+    correlate(*noisy, pairs=pairs, f_lower=F_LOWER)
     assert len(strains) == n_strains == len(set(strains))
 
 
@@ -194,6 +197,6 @@ def test_clipped_strain_warns_once_with_its_event_and_detector(noisy):
     a = Event(strains=ea.strains, h_power=ea.h_power, tau_minus=30.0, tau_plus=ea.tau_plus)   # longer than the data
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        rho_multidet(a, eb, f_lower=F_LOWER)
+        correlate(a, eb, f_lower=F_LOWER)
     clipped = sorted(str(w.message).split(" [")[0] for w in caught if "clipped" in str(w.message))
     assert clipped == [f"the chop window of event_a in {ifo}" for ifo in sorted(IFOS)]           # once per strain

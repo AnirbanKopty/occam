@@ -16,7 +16,7 @@ from pycbc.types import FrequencySeries, TimeSeries
 from .core import FDStrain, Tau, TermResult, _chop_strain_fd, _occam_term, order_by_snr
 from .preprocess import preprocess
 
-__all__ = ["DetectorStrain", "Event", "DetectorTerm", "MultiDetResult", "detector_pairs", "rho_multidet"]
+__all__ = ["DetectorStrain", "Event", "DetectorTerm", "OccamResult", "detector_pairs", "correlate"]
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,7 @@ class DetectorTerm:
 
 
 @dataclass(frozen=True)
-class MultiDetResult:
+class OccamResult:
     """All terms of a pair of events and their combination."""
     terms: list[DetectorTerm] = field(default_factory=list)
     o_sky: float | None = None
@@ -91,12 +91,19 @@ class MultiDetResult:
         """``rho_multidet * O_sky``, or None without a sky overlap."""
         return None if self.o_sky is None else self.rho_multidet * self.o_sky
 
-    def term(self, ifo_a: str, ifo_b: str) -> DetectorTerm:
-        """The term of ``ifo_a`` (event A) with ``ifo_b`` (event B)."""
+    def term(self, pair: str) -> DetectorTerm:
+        """The term of a detector pair ``"IFO_A:IFO_B"`` (``IFO_A`` of event A with ``IFO_B`` of event B)."""
+        ifo_a, sep, ifo_b = pair.partition(":")
+        if not sep:
+            raise ValueError(f"pair must be 'IFO_A:IFO_B', got {pair!r}")
         for t in self.terms:
             if (t.ifo_a, t.ifo_b) == (ifo_a, ifo_b):
                 return t
-        raise KeyError(f"no term {ifo_a}:{ifo_b}")
+        raise KeyError(f"no term {pair!r}")
+
+    def rho_cc(self, pair: str) -> float:
+        """The rho_cc of a detector pair ``"IFO_A:IFO_B"`` (``IFO_A`` of event A with ``IFO_B`` of event B)."""
+        return self.term(pair).result.rho_hat
 
 
 def detector_pairs(ifos_a: Iterable[str], ifos_b: Iterable[str],
@@ -126,8 +133,8 @@ def detector_pairs(ifos_a: Iterable[str], ifos_b: Iterable[str],
     return out
 
 
-def rho_multidet(event_a: Event, event_b: Event, pairs: str | Sequence[str] = "all", o_sky: float | None = None, *,
-                 f_lower: float, f_upper: float | None = None, chop: bool = True) -> MultiDetResult:
+def correlate(event_a: Event, event_b: Event, pairs: str | Sequence[str] = "all", o_sky: float | None = None, *,
+              f_lower: float, f_upper: float | None = None, chop: bool = True) -> OccamResult:
     """``rho_multidet`` of two events (paper Eq. 18), with every term.
 
     Parameters
@@ -136,13 +143,13 @@ def rho_multidet(event_a: Event, event_b: Event, pairs: str | Sequence[str] = "a
     pairs : "all", "same" or list of "IFO_A:IFO_B"
         Detector pairs to use (see ``detector_pairs``).
     o_sky : float, optional
-        Sky-map overlap; ``MultiDetResult.rho_multidet_sky`` is then ``rho_multidet * o_sky``.
+        Sky-map overlap; ``OccamResult.rho_multidet_sky`` is then ``rho_multidet * o_sky``.
     f_lower, f_upper, chop
         Passed to ``occam.core.occam_term`` for every term.
 
     Returns
     -------
-    MultiDetResult
+    OccamResult
     """
     if chop:
         for label, ev in (("event_a", event_a), ("event_b", event_b)):
@@ -167,4 +174,4 @@ def rho_multidet(event_a: Event, event_b: Event, pairs: str | Sequence[str] = "a
         result = _occam_term(sfd1, sfd2, ev1.h_power, ds1.psd, ds2.psd, ds1.snr, ds2.snr, f_lower=f_lower,
                              f_upper=f_upper)
         terms.append(DetectorTerm(ifo_a=ifo_a, ifo_b=ifo_b, swapped=swapped, result=result))
-    return MultiDetResult(terms=terms, o_sky=o_sky)
+    return OccamResult(terms=terms, o_sky=o_sky)

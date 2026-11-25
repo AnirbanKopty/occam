@@ -4,3 +4,5 @@ Computes rho_CC for one detector and rho_multi-det for several detectors (arXiv:
 """
 
 __version__ = "0.1.0.dev0"
+
+from .multidet import DetectorStrain, Event, correlate

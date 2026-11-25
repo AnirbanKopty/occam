@@ -69,18 +69,18 @@ are detector-frame and shared by all detectors. The detectors differ only throug
 ```python
 DetectorStrain(strain, t_coa, psd, snr)               # one detector's data for one event
 Event(strains={"H1": DetectorStrain(...), ...}, tau_minus, tau_plus, h_power)
-rho_multidet(event_a, event_b, pairs="all", o_sky=None) -> MultiDetResult
-MultiDetResult(rho_multidet, terms: list[TermResult], o_sky)
+correlate(event_a, event_b, pairs="all", o_sky=None) -> OccamResult
+OccamResult(rho_multidet, terms: list[TermResult], o_sky)
 ```
 The CLI uses the single-detector input format, with one entry per detector. It is decided once that format is fixed.
 
 ## Layout
-`occam/multidet.py`: `DetectorStrain`, `Event`, `rho_multidet`, `MultiDetResult`. It depends only on the core function.
+`occam/multidet.py`: `DetectorStrain`, `Event`, `correlate`, `OccamResult`. It depends only on the core function.
 
 ## Tests
 - One detector per event: the result equals the single-detector $\hat\rho_\mathrm{CC}$ exactly.
 - The same detector's data repeated $N$ times: the result equals the single-detector $\hat\rho_\mathrm{CC}$.
-- Symmetry: `rho_multidet(A, B) == rho_multidet(B, A)`.
+- Symmetry: `correlate(A, B) == correlate(B, A)`.
 - Different detector sets (A in HL, B in HLV): 6 terms.
 - Zero-noise lensed pair in HLV: $\hat\rho_\text{multi-det}\approx 1$. Unlensed pair: low.
 - Study check (marker `study`):

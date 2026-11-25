@@ -1,7 +1,10 @@
-# One FFT per strain in `rho_multidet` (plan; in progress)
+# One FFT per strain in `rho_multidet` (plan; done)
 
 Written 2026-11-18, after the alignment became a phase factor on the frequency-domain strain (in `occam/core.py`, not
-committed yet). Progress: the checklist under "Order of work".
+committed yet). Progress: the checklist under "Order of work"; all steps done (2026-11-25).
+
+2026-11-25: `rho_multidet(...)` is now `occam.correlate(...)`, and `MultiDetResult` is `OccamResult`. This plan keeps
+the names it was written with.
 
 ## Where the time goes now
 
@@ -113,9 +116,12 @@ step is ticked; its files are neither staged nor committed (you stage them, so e
   - [x] Your full runs: the study checks (185 passed) and both benchmarks (`tests/study/benchmarks/fft-once/`). A
     three-detector pair takes 51.2 ms (162 ms with the phase factor, 220 ms with the shift in time); one detector
     19.9 ms, the same work as before.
-- [ ] 4. `plan-details.md`, the docs in the stash, the benchmark page. The stash still has the old names (`Stream`,
-  `.streams`, "stream"): rename them when it is popped, after the renames are staged or committed (a plain pop fails
-  on the files both change).
+- [x] 4. `plan-details.md`, the docs from the stash, the benchmark page. The stash is popped and its docs and
+  examples use the current names (`DetectorStrain`, `.strains`, "strain"; `docs/method.md` describes the alignment
+  as the phase factor, not `alignment_shift`). 2026-11-25: `plan-details.md` D3 and D5 say which steps run once
+  per strain and which per term; `docs/method.md` says each strain is transformed once per `correlate` call;
+  `implementation-steps.md` has a follow-up entry. The benchmark page already compared all three runs; its text
+  now says "strain" and `correlate`.
 
 ## Side note: the forward FFTs in the new run
 

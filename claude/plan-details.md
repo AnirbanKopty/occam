@@ -30,6 +30,17 @@ Notation: subscript $i \in \{1, 2\}$ is the strain; superscript $\pm$ is the win
 the merger, as in $\tau_\pm^i$. Each segment spans $[t^\mathrm{start}_i, t^\mathrm{end}_i]$ with
 $t^\mathrm{end}_i = t^\mathrm{start}_i + N\,\delta t$.
 
+**Per strain and per term.** A strain's chop window comes from its own event ($t_\mathrm{coa}$ and its template's
+$\tau_\pm$), never from its partner. So the steps split in two:
+- once per strain, `chop_strain_fd(strain, t_coa, tau, chop=...)` → `FDStrain`: the per-strain checks, the chop
+  (D3.1), the clipped half-widths, and the one forward FFT ($\tilde s$, field `stilde`), plus the merger offset
+  $t_\mathrm{coa} - t^\mathrm{start}$;
+- once per term, `_occam_term(sfd1, sfd2, h1_power, psd1, psd2, rho1, rho2, ...)`: the per-pair checks, the
+  alignment as a phase factor on `sfd1.stilde` (D3.2), $T$ (D3.3), the band (D3.4), the scaling and
+  $\mu_\mathrm{eff}$ (D3.5), and the kernel (D3.6).
+
+`occam_term` keeps its signature and runs both: `_occam_term(chop_strain_fd(s1, ...), chop_strain_fd(s2, ...), ...)`.
+
 **D3.1 Chop** (as `chop_and_place`).
 - Window $W_i = [w_i^-, w_i^+]$ in GPS, clipped to the segment (with a warning if clipped):
 
@@ -132,11 +143,16 @@ $$
 ## D5. Multi-detector details
 - Implemented in `occam/multidet.py`: `DetectorStrain(strain, t_coa, psd, snr)`; `Event(strains, h_power,
   tau_minus=None, tau_plus=None, name="")` with `Event.from_template(strains, mass1, mass2, ..., f_lower)` (runs
-  `preprocess` once per event); `rho_multidet(event_a, event_b, pairs="all", o_sky=None, *, f_lower, f_upper=None, chop=True)` →
-  `MultiDetResult(terms, o_sky)` with `rho_multidet`, `rho_multidet_sky`, `C_sum`, `C_bar_sum`, `term(ifo_a, ifo_b)`.
+  `preprocess` once per event); `correlate(event_a, event_b, pairs="all", o_sky=None, *, f_lower, f_upper=None,
+  chop=True)` → `OccamResult(terms, o_sky)` with `rho_multidet`, `rho_multidet_sky`, `C_sum`, `C_bar_sum`,
+  `term("IFO_A:IFO_B")`.
 - `order_by_snr(a, b, rho_a, rho_b)` → `(louder, quieter, swapped)`; a tie keeps A first (study:
   `swapped = rho_A < rho_B`).
 - Per term the core gets the louder side's event profile and $\tau_\pm$, and the quieter side's $\tau_\pm$.
+- Each (event, detector) strain is chopped and transformed once per `correlate` call, on first use
+  (`_chop_strain_fd`, kept in a local dict `strains_fd` filled by `strain_fd()`); each detector pair then runs
+  `_occam_term` on the two `FDStrain`s. With $n_A$ and $n_B$ detectors a pair does $n_A + n_B$ FFTs instead of
+  $2\,n_A n_B$. Messages about a strain name its event and detector (`event_a in H1`).
 - `pairs`:
   - `"all"`: $\mathcal D_A \times \mathcal D_B$, in the order the detectors were given;
   - `"same"`: $\mathcal D_A \cap \mathcal D_B$ with $k = l$;
